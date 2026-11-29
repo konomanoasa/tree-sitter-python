@@ -1,0 +1,184 @@
+==================
+A sequence pattern owns its captures and the case owns its guard
+==================
+match match:
+    case [head, *tail] if head: pass
+    case _: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (sequence_pattern
+        (capture_pattern
+          (identifier))
+        (star_pattern
+          (capture_pattern
+            (identifier))))
+      guard: (identifier)
+      body: (suite
+        (pass_statement)))
+    (case_clause
+      pattern: (wildcard_pattern)
+      body: (suite
+        (pass_statement)))))
+
+==================
+A class pattern can bind its mapping argument as a whole
+==================
+match x:
+    case C({"a": a, **rest}) as hit: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (as_pattern
+        pattern: (class_pattern
+          class: (identifier)
+          (mapping_pattern
+            (key_pattern
+              key: (literal_pattern
+                (string_literal
+                  (string_open)
+                  (string_content)
+                  (string_close)))
+              pattern: (capture_pattern
+                (identifier)))
+            (rest_pattern
+              (capture_pattern
+                (identifier)))))
+        target: (capture_pattern
+          (identifier)))
+      body: (suite
+        (pass_statement)))))
+==================
+Only repeated stars at the same sequence pattern level carry an issue
+==================
+match item:
+    case prefix, [*inner], *tail, *rest: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (open_sequence_pattern
+        (capture_pattern
+          (identifier))
+        (sequence_pattern
+          (star_pattern
+            (capture_pattern
+              (identifier))))
+        (star_pattern
+          (capture_pattern
+            (identifier)))
+        issue: (syntax_issue
+          (invalid_syntax
+            (multiple_star_patterns
+              (star_pattern
+                (capture_pattern
+                  (identifier)))))))
+      body: (suite
+        (pass_statement)))))
+
+==================
+A missing match colon keeps the cases and a missing case block keeps the following statement
+==================
+match item
+    case _: pass
+match other:
+match(item)
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    issue: (syntax_issue (invalid_syntax (missing_colon)))
+    (case_clause
+      pattern: (wildcard_pattern)
+      body: (suite (pass_statement))))
+  (match_statement
+    subject: (identifier)
+    issue: (syntax_issue (invalid_syntax (missing_suite))))
+  (expression_statement
+    (call
+      function: (identifier)
+      arguments: (argument_list (identifier)))))
+
+==================
+An overindented case belongs to the innermost match and an ordinary case subscript stays in its suite
+==================
+match outer:
+    case 1:
+        match inner:
+            case 2:
+                case[0]: T
+                case 3: pass
+    case _: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (literal_pattern (integer (decimal_digits)))
+      body: (suite
+        (match_statement
+          subject: (identifier)
+          (case_clause
+            pattern: (literal_pattern (integer (decimal_digits)))
+            body: (suite
+              (annotated_assignment
+                target: (subscript object: (identifier) (integer (decimal_digits)))
+                annotation: (identifier))))
+          issue: (syntax_issue (invalid_syntax (unexpected_indentation)))
+          (case_clause
+            pattern: (literal_pattern (integer (decimal_digits)))
+            body: (suite (pass_statement))))))
+    (case_clause pattern: (wildcard_pattern) body: (suite (pass_statement)))))
+
+==================
+A continued dictionary key stays in the expression before a later case recovers the missing brace
+==================
+match x:
+    case 1: d = {
+    case[0]: value,
+    case [last] if ready: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (literal_pattern (integer (decimal_digits)))
+      body: (suite
+        (assignment
+          target: (identifier)
+          value: (dictionary
+            (dictionary_pair
+              key: (subscript object: (identifier) (integer (decimal_digits)))
+              value: (identifier))
+            issue: (syntax_issue (invalid_syntax (missing_close_brace)))))))
+    (case_clause
+      pattern: (sequence_pattern (capture_pattern (identifier)))
+      guard: (identifier)
+      body: (suite (pass_statement)))))
+
+==================
+A complex literal pattern owns its binary real part and the exponent of its imaginary part
+==================
+match z:
+    case -0B1_0 + 2E-1J: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (literal_pattern
+        (integer (binary_digits) (binary_digits))
+        (imaginary (decimal_digits) (exponent_part (decimal_digits))))
+      body: (suite (pass_statement)))))

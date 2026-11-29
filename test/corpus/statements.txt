@@ -1,0 +1,269 @@
+==================
+A lazy import and an ordinary lazy binding have different owners
+==================
+lazy = 1
+lazy from ..pkg import (item as alias,)
+---
+
+(file
+  (assignment
+    target: (identifier)
+    value: (integer (decimal_digits)))
+  (from_import_statement
+    module: (relative_module
+      (dotted_name
+        (identifier)))
+    (from_import_item
+      name: (identifier)
+      alias: (identifier))))
+
+==================
+Soft keywords remain names outside a type alias declaration
+==================
+case = type = _
+type Pair[T] = tuple[T, T]
+---
+
+(file
+  (assignment
+    target: (identifier)
+    target: (identifier)
+    value: (identifier))
+  (type_alias_statement
+    name: (identifier)
+    (type_parameters
+      (type_parameter
+        name: (identifier)))
+    value: (subscript
+      object: (identifier)
+      (identifier)
+      (identifier))))
+
+==================
+A class owns its bases and the definition inside its suite
+==================
+class Box[T](Base):
+    def size(self): return self.length
+---
+
+(file
+  (class_definition
+    name: (identifier)
+    (type_parameters
+      (type_parameter
+        name: (identifier)))
+    bases: (argument_list
+      (identifier))
+    body: (suite
+      (function_definition
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)))
+        body: (suite
+          (return_statement
+            value: (attribute
+              object: (identifier)
+              name: (identifier))))))))
+
+==================
+Parenthesized managers are separate items unless an outer binding takes the tuple
+==================
+with (left, right): pass
+async with (left, right) as pair: pass
+with ((left, right),): pass
+---
+
+(file
+  (with_statement
+    (with_item
+      value: (identifier))
+    (with_item
+      value: (identifier))
+    body: (suite
+      (pass_statement)))
+  (with_statement
+    (with_item
+      value: (tuple
+        (identifier)
+        (identifier))
+      target: (identifier))
+    body: (suite
+      (pass_statement)))
+  (with_statement
+    (with_item
+      value: (tuple
+        (identifier)
+        (identifier)))
+    body: (suite
+      (pass_statement))))
+
+==================
+A while loop owns its else after an inner conditional and loop control statements
+==================
+while active:
+    if done: break
+    continue
+else: pass
+---
+
+(file
+  (while_statement
+    condition: (identifier)
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          (break_statement)))
+      (continue_statement))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+Name declarations and deletion retain separate statements on one logical line
+==================
+global count, total; nonlocal rows; del rows[0]; assert count, total
+---
+
+(file
+  (global_statement
+    (identifier)
+    (identifier))
+  (nonlocal_statement
+    (identifier))
+  (delete_statement
+    (subscript
+      object: (identifier)
+      (integer (decimal_digits))))
+  (assert_statement
+    condition: (identifier)
+    message: (identifier)))
+
+==================
+Exception-group handlers and finally each own their suite
+==================
+try: pass
+except* E, F:
+    raise
+finally: pass
+---
+
+(file
+  (try_statement
+    body: (suite
+      (pass_statement))
+    (except_group_clause
+      type: (identifier)
+      type: (identifier)
+      body: (suite
+        (raise_statement)))
+    (finally_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+A decorated generic function keeps its annotation and positional-only parameter
+==================
+@wrap
+def f[T](x: T, /) -> T: return x
+---
+
+(file
+  (decorated_definition
+    (decorator
+      (identifier))
+    definition: (function_definition
+      name: (identifier)
+      (type_parameters
+        (type_parameter
+          name: (identifier)))
+      parameters: (parameters
+        (parameter
+          name: (identifier)
+          annotation: (identifier)))
+      return_type: (identifier)
+      body: (suite
+        (return_statement
+          value: (identifier))))))
+
+==================
+An async for loop retains its context manager and loop else
+==================
+async for x in stream:
+    async with x as handle: await handle()
+else: return
+---
+
+(file
+  (for_statement
+    target: (identifier)
+    iterable: (identifier)
+    body: (suite
+      (with_statement
+        (with_item
+          value: (identifier)
+          target: (identifier))
+        body: (suite
+          (expression_statement
+            (await_expression
+              operand: (call
+                function: (identifier)
+                arguments: (argument_list)))))))
+    (else_clause
+      body: (suite
+        (return_statement)))))
+
+==================
+An unparenthesized singleton exception tuple retains its comma in each kind of handler
+==================
+try: pass
+except E,: pass
+try: pass
+except* E,: pass
+---
+
+(file
+  (try_statement
+    body: (suite (pass_statement))
+    (except_clause
+      type: (identifier)
+      body: (suite (pass_statement))))
+  (try_statement
+    body: (suite (pass_statement))
+    (except_group_clause
+      type: (identifier)
+      body: (suite (pass_statement)))))
+
+==================
+Only a star import or the NFKC-equivalent absolute future module rejects the lazy modifier
+==================
+lazy from m import *
+lazy from __future__ import annotations
+lazy from __ｆｕｔｕｒｅ__ import annotations
+lazy from __future__ import *
+lazy from .__future__ import a
+lazy from __future__.tools import b
+---
+
+(file
+  (from_import_statement
+    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
+    module: (dotted_name (identifier)))
+  (from_import_statement
+    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
+    module: (dotted_name (identifier))
+    (from_import_item name: (identifier)))
+  (from_import_statement
+    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
+    module: (dotted_name (identifier))
+    (from_import_item name: (identifier)))
+  (from_import_statement
+    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
+    module: (dotted_name (identifier)))
+  (from_import_statement
+    module: (relative_module (dotted_name (identifier)))
+    (from_import_item name: (identifier)))
+  (from_import_statement
+    module: (dotted_name (identifier) (identifier))
+    (from_import_item name: (identifier))))

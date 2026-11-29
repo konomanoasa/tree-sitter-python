@@ -1,0 +1,170 @@
+==================
+An assignment at EOF can be completed by appending a value
+==================
+value =
+---
+
+(file
+  (assignment
+    target: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_assignment_value)))))
+
+==================
+Assignments retain invalid literal and call targets and their right hand side
+==================
+1 = key() = value
+---
+
+(file
+  (assignment
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_assignment_target
+          (integer (decimal_digits)))))
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_assignment_target
+          (call
+            function: (identifier)
+            arguments: (argument_list)))))
+    value: (identifier)))
+
+==================
+Lone starred assignment targets retain their operand and right side
+==================
+*head = [a, ((*rest))] = source
+---
+
+(file
+  (assignment
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_assignment_target
+          (starred_expression (identifier)))))
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_assignment_target
+          (list
+            (identifier)
+            (parenthesized_expression
+              (parenthesized_expression
+                (starred_expression (identifier))))))))
+    value: (identifier)))
+
+==================
+Each unpacking level allows one starred target and retains every excess target
+==================
+*first, [a, *nested], *second, *third = *left, *right
+---
+
+(file
+  (assignment
+    target: (target_list
+      (starred_target
+        (identifier))
+      (list_target
+        (identifier)
+        (starred_target
+          (identifier)))
+      issue: (syntax_issue
+        (invalid_syntax
+          (multiple_starred_targets
+            (starred_target
+              (identifier)))))
+      issue: (syntax_issue
+        (invalid_syntax
+          (multiple_starred_targets
+            (starred_target
+              (identifier))))))
+    value: (expression_list
+      (starred_expression
+        (identifier))
+      (starred_expression
+        (identifier)))))
+
+==================
+Annotated and augmented assignments keep their missing right hand sides
+==================
+amount: int =
+amount +=
+---
+
+(file
+  (annotated_assignment
+    target: (identifier)
+    annotation: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_assignment_value))))
+  (augmented_assignment
+    target: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_assignment_value)))))
+
+==================
+A terminated assignment keeps its target and the following else suite
+==================
+if ready:
+    value =
+else:
+    pass
+
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (assignment
+        target: (identifier)
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_assignment_value)))))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+An unclosed grouping yields to a dedented else clause
+==================
+if ready:
+    value = (1
+else:
+    pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (assignment
+        target: (identifier)
+        value: (parenthesized_expression
+          (integer (decimal_digits))
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_close_paren))))))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+A chained assignment preserves a grouped arithmetic expression as the invalid target
+==================
+name = (x + y) = result
+---
+
+(file
+  (assignment
+    target: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_assignment_target
+          (parenthesized_expression
+            (binary_expression
+              left: (identifier)
+              right: (identifier))))))
+    value: (identifier)))

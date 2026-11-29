@@ -1,0 +1,273 @@
+==================
+Inline and indented suites close before the outer else
+==================
+if a:
+    if b: pass; pass
+    else:
+        pass
+else: pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          (pass_statement)
+          (pass_statement))
+        (else_clause
+          body: (suite
+            (pass_statement)))))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+Blank lines, comments and continued expressions preserve the suite
+==================
+if a:
+    # before assignment
+
+    x = (
+1
+    )
+    y = \
+2
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (comment
+        (comment_marker)
+        (comment_content))
+      (assignment
+        target: (identifier)
+        value: (parenthesized_expression
+          (integer (decimal_digits))))
+      (assignment
+        target: (identifier)
+        (line_continuation)
+        value: (integer (decimal_digits))))))
+
+==================
+A following else remains a clause when its preceding suite is missing
+==================
+if ready:
+else: pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_suite)))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+A partial header at EOF can acquire a colon and a suite
+==================
+if ready
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_colon)))
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_suite)))))
+
+==================
+Unmatched dedent keeps the following assignment outside the suite
+==================
+if ready:
+    pass
+  x = 1
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (pass_statement)))
+  issue: (syntax_issue
+    (invalid_syntax
+      (inconsistent_dedent)))
+  (assignment
+    target: (identifier)
+    value: (integer (decimal_digits))))
+
+==================
+A tab and eight spaces at the same visual column report the ambiguous line
+==================
+if ready:
+	pass
+        done = True
+end = False
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (pass_statement)
+      issue: (syntax_issue
+        (invalid_syntax
+          (ambiguous_indentation)))
+      (assignment
+        target: (identifier)
+        value: (boolean))))
+  (assignment
+    target: (identifier)
+    value: (boolean)))
+
+==================
+An explicitly joined comment-only line does not dedent its surrounding suite
+==================
+if ready:
+    start()
+\
+  \
+  # same suite
+    finish()
+else: pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (expression_statement
+        (call
+          function: (identifier)
+          arguments: (argument_list)))
+      (line_continuation)
+      (line_continuation)
+      (comment
+        (comment_marker)
+        (comment_content))
+      (expression_statement
+        (call
+          function: (identifier)
+          arguments: (argument_list))))
+    (else_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
+The indentation before the first continuation determines the suite of a statement
+==================
+if ready:
+    \
+pass
+finish()
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (line_continuation)
+      (pass_statement)))
+  (expression_statement
+    (call
+      function: (identifier)
+      arguments: (argument_list))))
+
+==================
+An unfinished addition inside a grouping keeps both missing parts and the joined else clause
+==================
+if ok:
+    value = (left +
+else \
+: pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (assignment
+        target: (identifier)
+        value: (parenthesized_expression
+          (binary_expression
+            left: (identifier)
+            issue: (syntax_issue
+              (invalid_syntax
+                (missing_operand))))
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_close_paren))))))
+    (else_clause
+      (line_continuation)
+      body: (suite
+        (pass_statement)))))
+
+==================
+Nested suites recover unclosed expressions at the matching elif, except-star and finally clauses
+==================
+try:
+    if a:
+        x = (v
+    elif b:
+        x = [w
+except* E:
+    x = (n
+finally: pass
+---
+
+(file
+  (try_statement
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          (assignment
+            target: (identifier)
+            value: (parenthesized_expression
+              (identifier)
+              issue: (syntax_issue (invalid_syntax (missing_close_paren))))))
+        (elif_clause
+          condition: (identifier)
+          body: (suite
+            (assignment
+              target: (identifier)
+              value: (list
+                (identifier)
+                issue: (syntax_issue (invalid_syntax (missing_close_bracket)))))))))
+    (except_group_clause
+      type: (identifier)
+      body: (suite
+        (assignment
+          target: (identifier)
+          value: (parenthesized_expression
+            (identifier)
+            issue: (syntax_issue (invalid_syntax (missing_close_paren)))))))
+    (finally_clause body: (suite (pass_statement)))))
+
+==================
+Nine spaces after a tab-indented header change the block relationship at wider tab stops
+==================
+if outer:
+	if inner:
+         pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          issue: (syntax_issue (invalid_syntax (ambiguous_indentation)))
+          (pass_statement))))))

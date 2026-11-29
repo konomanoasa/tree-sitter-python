@@ -1,0 +1,346 @@
+==================
+A format specification owns its nested replacement field
+==================
+f"{value:{width}}"
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          (replacement_field
+            value: (identifier))))
+      (string_close))))
+
+==================
+A single quote in a triple-quoted format spec remains part of the format text
+==================
+f'''{x:'>8}'''
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          (format_text)
+          (format_text)))
+      (string_close))))
+
+==================
+A template field preserves a missing closing brace before the quote
+==================
+t"{value"
+---
+
+(file
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_field_close))))
+      (string_close))))
+
+==================
+A raw bytes literal preserves a backslash while a bytes escape has its own leaf
+==================
+rb'\n' b'\x41'
+---
+
+(file
+  (expression_statement
+    (concatenated_string
+      (bytes_literal
+        (string_prefix)
+        (string_open)
+        (string_content)
+        (string_content)
+        (string_close))
+      (bytes_literal
+        (string_prefix)
+        (string_open)
+        (escape_sequence)
+        (string_close)))))
+
+==================
+A truncated hex escape and missing quote have independent causes at EOF
+==================
+'\xF
+---
+
+(file
+  (expression_statement
+    (string_literal
+      (string_open)
+      issue: (syntax_issue
+        (incomplete_syntax
+          (invalid_escape)))
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_string_close))))))
+
+==================
+An out-of-range Unicode escape prefix cannot be completed at EOF
+==================
+'\U0011
+---
+
+(file
+  (expression_statement
+    (string_literal
+      (string_open)
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_escape)))
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_string_close))))))
+
+==================
+A short string ending at a physical newline preserves the next assignment
+==================
+x = 'abc
+y = 2
+---
+
+(file
+  (assignment
+    target: (identifier)
+    value: (string_literal
+      (string_open)
+      (string_content)
+      issue: (syntax_issue
+        (invalid_syntax
+          (missing_string_close)))))
+  (assignment
+    target: (identifier)
+    value: (integer (decimal_digits))))
+
+==================
+Escaped braces and nested quoted expressions keep their lexical contexts
+==================
+f"{{{ "x" }}}"
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (escaped_brace)
+      (replacement_field
+        value: (string_literal
+          (string_open)
+          (string_content)
+          (string_close)))
+      (escaped_brace)
+      (string_close))))
+
+==================
+A third-level format field stays inside the nesting issue
+==================
+f"{x:{y:{z}}}"
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          (replacement_field
+            value: (identifier)
+            (format_spec
+              issue: (syntax_issue
+                (invalid_syntax
+                  (excess_format_nesting
+                    (replacement_field
+                      value: (identifier)))))))))
+      (string_close))))
+
+==================
+A bare lambda in a replacement field ends at the start of the format spec
+==================
+f'{lambda x:>8}'; t'{(lambda: 1)():x}'
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (lambda_expression
+          issue: (syntax_issue
+            (invalid_syntax
+              (unparenthesized_lambda
+                parameters: (lambda_parameters
+                  (parameter
+                    name: (identifier)))))))
+        (format_spec
+          (format_text)))
+      (string_close)))
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (call
+          function: (parenthesized_expression
+            (lambda_expression
+              body: (integer (decimal_digits))))
+          arguments: (argument_list))
+        (format_spec
+          (format_text)))
+      (string_close))))
+
+==================
+Conversion names are checked as whole names and their format specs survive
+==================
+t'{x!repr:>8}'; f'{x!r}'; f'{x!}'
+---
+
+(file
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          issue: (syntax_issue
+            (invalid_syntax
+              (invalid_conversion))))
+        (format_spec
+          (format_text)))
+      (string_close)))
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          name: (conversion_name)))
+      (string_close)))
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_conversion_name)))))
+      (string_close))))
+
+==================
+Non-name conversions retain the original value and leave the format colon with its field
+==================
+f'{x!1:3}'
+t'{(x!'a:b':{width}}'
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion issue: (syntax_issue (invalid_syntax (invalid_conversion (integer (decimal_digits))))))
+        (format_spec (format_text)))
+      (string_close)))
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (parenthesized_expression
+          (identifier)
+          issue: (syntax_issue (invalid_syntax (missing_close_paren))))
+        (conversion
+          issue: (syntax_issue
+            (invalid_syntax
+              (invalid_conversion
+                (string_literal (string_open) (string_content) (string_close))))))
+        (format_spec (replacement_field value: (identifier))))
+      (string_close))))
+
+==================
+Only a leading conversion name survives a multi-token conversion argument
+==================
+f'{x!1+2:3}'
+t'{x!r+2:3}'
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          issue: (syntax_issue
+            (invalid_syntax (invalid_conversion (integer (decimal_digits)) (integer (decimal_digits))))))
+        (format_spec (format_text)))
+      (string_close)))
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          name: (conversion_name)
+          issue: (syntax_issue (invalid_syntax (invalid_conversion (integer (decimal_digits))))))
+        (format_spec (format_text)))
+      (string_close))))
+
+==================
+Debug and conversion markers retain the unfinished operand of the replacement expression
+==================
+f'{x + =!s}'; t'{not!r}'
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (binary_expression
+          left: (identifier)
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_operand))))
+        (conversion
+          name: (conversion_name)))
+      (string_close)))
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (unary_expression
+          issue: (syntax_issue
+            (invalid_syntax
+              (missing_operand))))
+        (conversion
+          name: (conversion_name)))
+      (string_close))))

@@ -1,0 +1,267 @@
+==================
+Exponentiation binds inside a leading minus and permits a negative exponent
+==================
+-x ** -2
+---
+
+(file
+  (expression_statement
+    (unary_expression
+      operand: (binary_expression
+        left: (identifier)
+        right: (unary_expression
+          operand: (integer (decimal_digits)))))))
+
+==================
+Dictionary comprehension unpacking accepts a conditional expression
+==================
+{**a if c else b for a in rows}
+---
+
+(file
+  (expression_statement
+    (dictionary_comprehension
+      body: (dictionary_unpacking
+        (conditional_expression
+          consequence: (identifier)
+          condition: (identifier)
+          alternative: (identifier)))
+      (for_clause
+        target: (identifier)
+        iterable: (identifier)))))
+
+==================
+Starred subscripts and generators retain an unpacked conditional expression
+==================
+row[*a if cond else b]
+(*a if cond else b for a in xs)
+---
+
+(file
+  (expression_statement
+    (subscript
+      object: (identifier)
+      (starred_expression
+        (conditional_expression
+          consequence: (identifier)
+          condition: (identifier)
+          alternative: (identifier)))))
+  (expression_statement
+    (generator_expression
+      body: (starred_expression
+        (conditional_expression
+          consequence: (identifier)
+          condition: (identifier)
+          alternative: (identifier)))
+      (for_clause
+        target: (identifier)
+        iterable: (identifier)))))
+
+==================
+A named expression may continue after a comment inside parentheses
+==================
+if (x := # next physical line
+    item): pass
+---
+
+(file
+  (if_statement
+    condition: (parenthesized_expression
+      (assignment_expression
+        target: (identifier)
+        (comment
+          (comment_marker)
+          (comment_content))
+        value: (identifier)))
+    body: (suite
+      (pass_statement))))
+
+==================
+A comprehension keeps its result, iteration target, iterable and filter
+==================
+[f(x) for x in values if low < x <= high]
+---
+
+(file
+  (expression_statement
+    (list_comprehension
+      body: (call
+        function: (identifier)
+        arguments: (argument_list
+          (identifier)))
+      (for_clause
+        target: (identifier)
+        iterable: (identifier))
+      (if_clause
+        condition: (comparison
+          left: (identifier)
+          right: (identifier)
+          right: (identifier))))))
+
+==================
+A Beria Erfe identifier from Unicode 17 retains its source spelling
+==================
+𖺠 = (0x_FF, .5e+2, 03j)
+---
+
+(file
+  (assignment
+    target: (identifier)
+    value: (tuple
+      (integer (hex_digits))
+      (float (decimal_digits) (exponent_part (decimal_digits)))
+      (imaginary (decimal_digits)))))
+
+==================
+Target unpacking preserves each slice bound and step
+==================
+a, *z = values[1::2]
+---
+
+(file
+  (assignment
+    target: (target_list
+      (identifier)
+      (starred_target
+        (identifier)))
+    value: (subscript
+      object: (identifier)
+      (slice
+        start: (integer (decimal_digits))
+        step: (integer (decimal_digits))))))
+
+==================
+A lambda owns positional-only, defaulted and keyword-only parameters
+==================
+lambda a, /, b=1, *, c, **kw: a
+---
+
+(file
+  (expression_statement
+    (lambda_expression
+      parameters: (lambda_parameters
+        (parameter
+          name: (identifier))
+        (default_parameter
+          name: (identifier)
+          default: (integer (decimal_digits)))
+        (parameter
+          name: (identifier))
+        (variadic_keyword_parameter
+          name: (identifier)))
+      body: (identifier))))
+
+==================
+An incomplete inner mapping and list own their respective missing delimiters
+==================
+[{1: 2
+---
+
+(file
+  (expression_statement
+    (list
+      (dictionary
+        (dictionary_pair
+          key: (integer (decimal_digits))
+          value: (integer (decimal_digits)))
+        issue: (syntax_issue
+          (incomplete_syntax
+            (missing_close_brace))))
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_close_bracket))))))
+
+==================
+An operand missing at a comma belongs to the binary expression
+==================
+[x + , y]
+---
+
+(file
+  (expression_statement
+    (list
+      (binary_expression
+        left: (identifier)
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_operand))))
+      (identifier))))
+
+==================
+Adjacent or and else keywords do not start an octal literal or an exponent
+==================
+0or x
+0if .5else 2
+---
+
+(file
+  (expression_statement
+    (boolean_expression
+      left: (integer (decimal_digits))
+      right: (identifier)))
+  (expression_statement
+    (conditional_expression
+      consequence: (integer (decimal_digits))
+      condition: (float (decimal_digits))
+      alternative: (integer (decimal_digits)))))
+
+==================
+An exponent sign at EOF can acquire a digit
+==================
+1e+
+---
+
+(file
+  (expression_statement
+    (float
+      (number_fragment)
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_digits))))))
+
+==================
+Whitespace after a hexadecimal prefix terminates the incomplete token
+==================
+[0x , 1]
+---
+
+(file
+  (expression_statement
+    (list
+      (integer
+        (number_fragment)
+        issue: (syntax_issue
+          (invalid_syntax
+            (missing_digits))))
+      (integer (decimal_digits)))))
+
+==================
+Invalid radix digits retain their runs and the valid digits between them
+==================
+x = [0b2, 0b102304, 0O7_89, 0x89]
+---
+
+(file
+  (assignment
+    target: (identifier)
+    value: (list
+      (integer
+        (number_fragment)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_base_digit))))
+      (integer
+        (number_fragment)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_base_digit)))
+        (number_fragment)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_base_digit))))
+      (integer
+        (number_fragment)
+        issue: (syntax_issue
+          (invalid_syntax
+            (invalid_base_digit))))
+      (integer (hex_digits)))))
