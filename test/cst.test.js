@@ -56,6 +56,26 @@ test("An undecodable byte interrupts a Unicode escape without duplicating the ca
   assert.doesNotMatch(tree, /invalid_escape/);
 });
 
+test("A source fault interrupts a named escape at the last readable byte", () => {
+  for (const { byte, reason } of [
+    { byte: 0, reason: "invalid_character" },
+    { byte: 255, reason: "invalid_encoding" },
+  ]) {
+    const tree = parse(
+      Buffer.concat([
+        Buffer.from('"\\N{LINE '),
+        Buffer.from([byte]),
+        Buffer.from('rest"'),
+      ]),
+    );
+    assert.match(tree, /named_unicode_escape \[0, 1\] - \[0, 9\]/);
+    assert.match(tree, /name: \(unicode_name \[0, 4\] - \[0, 9\]/);
+    assert.ok(tree.includes(`${reason} [0, 9] - [0, 10]`));
+    assert.match(tree, /string_content \[0, 10\] - \[0, 14\]/);
+    assert.doesNotMatch(tree, /invalid_escape/);
+  }
+});
+
 test("NUL before a compound statement, a chained target and a semicolon-separated assignment keeps each owner", () => {
   const tree = parse(
     "\u0000if ok: a=\u0000b=yield v;\u0000x+=\u0000v\nelse: pass",

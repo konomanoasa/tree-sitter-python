@@ -74,6 +74,63 @@ rb'\n' b'\x41'
         (string_close)))))
 
 ==================
+Unicode names belong to escapes in plain strings, template text and nested format specs
+==================
+u'\N{LATIN CAPITAL LETTER A}'
+t'\N{HYPHEN-MINUS}{x:{w:\N{SPACE}}}'
+---
+
+(file
+  (expression_statement
+    (string_literal
+      (string_prefix)
+      (string_open)
+      (named_unicode_escape name: (unicode_name))
+      (string_close)))
+  (expression_statement
+    (template_string
+      (string_prefix)
+      (string_open)
+      (named_unicode_escape name: (unicode_name))
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          (replacement_field
+            value: (identifier)
+            (format_spec (named_unicode_escape name: (unicode_name))))))
+      (string_close))))
+
+==================
+An empty name, a missing opener before a field close and an unfinished name retain their source
+==================
+'\N{}'
+f'{x:\N}'
+'\N{LATIN
+---
+
+(file
+  (expression_statement
+    (string_literal
+      (string_open)
+      issue: (syntax_issue (invalid_syntax (invalid_escape (named_unicode_escape))))
+      (string_close)))
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          issue: (syntax_issue (invalid_syntax (invalid_escape (named_unicode_escape))))))
+      (string_close)))
+  (expression_statement
+    (string_literal
+      (string_open)
+      issue: (syntax_issue
+        (incomplete_syntax (invalid_escape (named_unicode_escape name: (unicode_name)))))
+      issue: (syntax_issue (incomplete_syntax (missing_string_close))))))
+
+==================
 A truncated hex escape and missing quote have independent causes at EOF
 ==================
 '\xF

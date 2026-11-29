@@ -144,6 +144,9 @@
   "}"
 ] @punctuation.bracket
 
+(named_unicode_escape
+  _ @string.escape)
+
 [
   "."
   ","

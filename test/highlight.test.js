@@ -80,8 +80,8 @@ test("Final captures keep soft keywords, call sites and leaves inside syntax iss
   );
 });
 
-test("Numeric captures cover each prefix, digit run, separator, exponent and imaginary unit", () => {
-  const root = createParser().parse("-0X_CA_FE + .5E-2_0 + 3e+4J").rootNode;
+function leafCaptures(source) {
+  const root = createParser().parse(source).rootNode;
   assert.equal(root.hasError, false);
   const query = new Parser.Query(python, python.HIGHLIGHTS_QUERY);
   const final = new Map();
@@ -89,29 +89,49 @@ test("Numeric captures cover each prefix, digit run, separator, exponent and ima
     assert.equal(node.childCount, 0);
     final.set(node.startIndex, [node.text, name]);
   }
-  assert.deepEqual(
-    [...final.values()],
-    [
-      ["-", "operator"],
-      ["0X", "number"],
-      ["_", "number"],
-      ["CA", "number"],
-      ["_", "number"],
-      ["FE", "number"],
-      ["+", "operator"],
-      [".", "number.float"],
-      ["5", "number.float"],
-      ["E", "number.float"],
-      ["-", "number.float"],
-      ["2", "number.float"],
-      ["_", "number.float"],
-      ["0", "number.float"],
-      ["+", "operator"],
-      ["3", "number"],
-      ["e", "number"],
-      ["+", "number"],
-      ["4", "number"],
-      ["J", "number"],
-    ],
-  );
+  return [...final.values()];
+}
+
+test("Numeric captures cover each prefix, digit run, separator, exponent and imaginary unit", () => {
+  assert.deepEqual(leafCaptures("-0X_CA_FE + .5E-2_0 + 3e+4J"), [
+    ["-", "operator"],
+    ["0X", "number"],
+    ["_", "number"],
+    ["CA", "number"],
+    ["_", "number"],
+    ["FE", "number"],
+    ["+", "operator"],
+    [".", "number.float"],
+    ["5", "number.float"],
+    ["E", "number.float"],
+    ["-", "number.float"],
+    ["2", "number.float"],
+    ["_", "number.float"],
+    ["0", "number.float"],
+    ["+", "operator"],
+    ["3", "number"],
+    ["e", "number"],
+    ["+", "number"],
+    ["4", "number"],
+    ["J", "number"],
+  ]);
+});
+
+test("Unicode escape leaves keep their escape capture next to replacement field braces", () => {
+  assert.deepEqual(leafCaptures("f'\\N{LINE FEED}{x:\\N{}}'"), [
+    ["f", "string"],
+    ["'", "string"],
+    ["\\N", "string.escape"],
+    ["{", "string.escape"],
+    ["LINE FEED", "string.escape"],
+    ["}", "string.escape"],
+    ["{", "punctuation.special"],
+    ["x", "variable"],
+    [":", "punctuation.delimiter"],
+    ["\\N", "string.escape"],
+    ["{", "string.escape"],
+    ["}", "string.escape"],
+    ["}", "punctuation.special"],
+    ["'", "string"],
+  ]);
 });

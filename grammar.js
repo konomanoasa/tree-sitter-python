@@ -41,6 +41,7 @@ const tokenDefinitions = [
 
 const definitions = [
   ...tokenDefinitions,
+  ...both("named_escape", "invalid_escape"),
   ["_unassignable", "invalid_syntax", "invalid_assignment_target"],
   ["_extra_target", "invalid_syntax", "multiple_starred_targets"],
   ["_extra_pattern", "invalid_syntax", "multiple_star_patterns"],
@@ -322,14 +323,12 @@ function literal($, prefix, parts) {
   );
 }
 
-function text($) {
+function text($, content = $.string_content) {
   return choice(
-    $.string_content,
+    content,
     $.escape_sequence,
-    issue($, "invalid_escape"),
-    issue($, "incomplete_escape"),
-    issue($, "nul"),
-    issue($, "encoding"),
+    missing($, "escape"),
+    $._source_issue,
   );
 }
 
@@ -339,6 +338,7 @@ function interpolated($, prefix) {
     alias(prefix, $.string_prefix),
     choice(
       text($),
+      $._named_escape,
       $.escaped_brace,
       $.replacement_field,
       issue($, "stray_brace"),
@@ -363,17 +363,7 @@ function replacement($, spec) {
 function format($, fieldPart) {
   return seq(
     alias($._format_colon, ":"),
-    repeat(
-      choice(
-        $.format_text,
-        fieldPart,
-        $.escape_sequence,
-        issue($, "invalid_escape"),
-        issue($, "incomplete_escape"),
-        issue($, "nul"),
-        issue($, "encoding"),
-      ),
-    ),
+    repeat(choice(text($, $.format_text), $._named_escape, fieldPart)),
   );
 }
 
@@ -523,6 +513,12 @@ export default grammar({
     $.string_close,
     $.string_content,
     $.escape_sequence,
+    $._named_escape_start,
+    $._named_escape_open,
+    $.unicode_name,
+    $._named_escape_close,
+    $._invalid_name_end,
+    $._incomplete_name_end,
     $.escaped_brace,
     $._field_open,
     $._field_close,
@@ -1459,7 +1455,11 @@ export default grammar({
         seq($.template_string, repeat1($.template_string)),
       ),
     string_literal: ($) =>
-      literal($, optional(alias($._text_prefix, $.string_prefix)), text($)),
+      literal(
+        $,
+        optional(alias($._text_prefix, $.string_prefix)),
+        choice(text($), $._named_escape),
+      ),
     bytes_literal: ($) =>
       literal(
         $,
@@ -1468,6 +1468,46 @@ export default grammar({
       ),
     formatted_string: ($) => interpolated($, $._format_prefix),
     template_string: ($) => interpolated($, $._template_prefix),
+    _named_escape: ($) =>
+      choice(
+        $.named_unicode_escape,
+        missing($, "named_escape"),
+        seq(
+          alias($._named_escape_fragment, $.named_unicode_escape),
+          $._source_issue,
+        ),
+      ),
+    _braced_escape_start: ($) =>
+      seq(
+        alias($._named_escape_start, "\\N"),
+        alias($._named_escape_open, "{"),
+      ),
+    named_unicode_escape: ($) =>
+      seq(
+        $._braced_escape_start,
+        field("name", $.unicode_name),
+        alias($._named_escape_close, "}"),
+      ),
+    _empty_named_escape: ($) =>
+      seq($._braced_escape_start, alias($._named_escape_close, "}")),
+    _named_escape_fragment: ($) =>
+      choice(
+        alias($._named_escape_start, "\\N"),
+        seq($._braced_escape_start, optional(field("name", $.unicode_name))),
+      ),
+    _invalid_named_escape: ($) =>
+      choice(
+        alias($._empty_named_escape, $.named_unicode_escape),
+        seq(
+          alias($._named_escape_fragment, $.named_unicode_escape),
+          $._invalid_name_end,
+        ),
+      ),
+    _incomplete_named_escape: ($) =>
+      seq(
+        alias($._named_escape_fragment, $.named_unicode_escape),
+        $._incomplete_name_end,
+      ),
     replacement_field: ($) => replacement($, $.format_spec),
     _nested_field: ($) =>
       replacement($, alias($._nested_format, $.format_spec)),

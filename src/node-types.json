@@ -5899,6 +5899,10 @@
           "named": true
         },
         {
+          "type": "named_unicode_escape",
+          "named": true
+        },
+        {
           "type": "replacement_field",
           "named": true
         }
@@ -5930,6 +5934,10 @@
         },
         {
           "type": "escaped_brace",
+          "named": true
+        },
+        {
+          "type": "named_unicode_escape",
           "named": true
         },
         {
@@ -7108,6 +7116,21 @@
         },
         {
           "type": "template_string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "invalid_escape",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "named_unicode_escape",
           "named": true
         }
       ]
@@ -8474,6 +8497,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "named_unicode_escape",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "unicode_name",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -10736,6 +10775,10 @@
           "named": true
         },
         {
+          "type": "named_unicode_escape",
+          "named": true
+        },
+        {
           "type": "string_close",
           "named": true
         },
@@ -11377,6 +11420,10 @@
         },
         {
           "type": "escaped_brace",
+          "named": true
+        },
+        {
+          "type": "named_unicode_escape",
           "named": true
         },
         {
@@ -13335,6 +13382,10 @@
     "named": false
   },
   {
+    "type": "\\N",
+    "named": false
+  },
+  {
     "type": "]",
     "named": false
   },
@@ -13495,10 +13546,6 @@
     "named": true
   },
   {
-    "type": "invalid_escape",
-    "named": true
-  },
-  {
     "type": "is",
     "named": false
   },
@@ -13645,6 +13692,10 @@
   },
   {
     "type": "unexpected_indentation",
+    "named": true
+  },
+  {
+    "type": "unicode_name",
     "named": true
   },
   {

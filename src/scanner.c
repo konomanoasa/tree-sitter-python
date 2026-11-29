@@ -1035,23 +1035,7 @@ scan_escape(TSLexer *lexer, const Frame *frame, enum Token content) {
   if (!(frame->flags & BYTES)) {
     if (c == 'u') digits = 4;
     if (c == 'U') digits = 8;
-    if (c == 'N') {
-      if (lexer->lookahead != '{') return truncated_escape(lexer);
-      advance(lexer);
-      bool name = false;
-      while (
-        !bad_source(lexer->lookahead) &&
-        lexer->lookahead != '}' &&
-        lexer->lookahead != frame->quote &&
-        !newline(lexer->lookahead)
-      ) {
-        advance(lexer);
-        name = true;
-      }
-      if (lexer->lookahead != '}') return truncated_escape(lexer);
-      advance(lexer);
-      return name ? TOK_ESCAPE_SEQUENCE : TOK_INVALID_ESCAPE;
-    }
+    if (c == 'N') return TOK_NAMED_ESCAPE_START;
   }
   uint32_t value = 0;
   for (unsigned i = 0; i < digits; ++i) {
@@ -1076,12 +1060,34 @@ scan_escape(TSLexer *lexer, const Frame *frame, enum Token content) {
   return TOK_ESCAPE_SEQUENCE;
 }
 
+static bool unicode_name_char(int32_t c, int32_t quote_char) {
+  return !bad_source(c) && c != '}' && c != quote_char && !newline(c);
+}
+
 static bool scan_literal(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   Frame *top = &scanner->frames[scanner->count - 1];
   bool format = (top->flags & FORMAT) != 0;
   const enum Token content = format ? TOK_FORMAT_TEXT : TOK_STRING_CONTENT;
   int32_t c = lexer->lookahead;
   bool eof = lexer->eof(lexer);
+  if (
+    (c == '{' && valid[TOK_NAMED_ESCAPE_OPEN]) ||
+    (c == '}' && valid[TOK_NAMED_ESCAPE_CLOSE])
+  ) {
+    advance(lexer);
+    return finish(
+      lexer,
+      c == '{' ? TOK_NAMED_ESCAPE_OPEN : TOK_NAMED_ESCAPE_CLOSE
+    );
+  }
+  if (valid[TOK_UNICODE_NAME] && unicode_name_char(c, top->quote)) {
+    do {
+      advance(lexer);
+    } while (unicode_name_char(lexer->lookahead, top->quote));
+    return finish(lexer, TOK_UNICODE_NAME);
+  }
+  enum Token name_end = eof ? TOK_INCOMPLETE_NAME_END : TOK_INVALID_NAME_END;
+  if (valid[name_end] && (eof || !bad_source(c))) return emit(lexer, name_end);
   if (eof || (newline(c) && !(top->flags & TRIPLE))) {
     enum Token missing = format
       ? (eof ? TOK_INCOMPLETE_FIELD_CLOSE : TOK_INVALID_FIELD_CLOSE)

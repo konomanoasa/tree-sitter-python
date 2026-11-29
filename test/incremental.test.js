@@ -381,6 +381,83 @@ test("Repairing an interpolation delimiter preserves its conversion, format or s
   }
 });
 
+test("Typing a Unicode name at EOF preserves each real leaf and the extent of the escape issue", () => {
+  const edit = editHistory("'");
+  let column = 1;
+  for (const { inserted, parts, outcome } of [
+    { inserted: "\\N", parts: ["\\N"], outcome: "incomplete_syntax" },
+    { inserted: "{", parts: ["\\N", "{"], outcome: "incomplete_syntax" },
+    {
+      inserted: "SPACE",
+      parts: ["\\N", "{", "SPACE"],
+      outcome: "incomplete_syntax",
+    },
+    { inserted: "'", parts: ["\\N", "{", "SPACE"], outcome: "invalid_syntax" },
+  ]) {
+    const root = edit(0, column, "", inserted);
+    column += inserted.length;
+    const [literal] = root.descendantsOfType("string_literal");
+    const [issue] = literal.childrenForFieldName("issue");
+    const [reason] = issue.descendantsOfType("invalid_escape");
+    const [named] = reason.namedChildren;
+    assert.equal(issue.firstNamedChild?.type, outcome);
+    assert.equal(named.type, "named_unicode_escape");
+    assert.deepEqual(
+      named.children.map((child) => child.text),
+      parts,
+    );
+    assert.deepEqual(
+      [issue.startIndex, issue.endIndex],
+      [1, 1 + parts.join("").length],
+    );
+  }
+  const complete = edit(0, 9, "", "}");
+  assert.equal(complete.descendantsOfType("syntax_issue").length, 0);
+  const [named] = complete.descendantsOfType("named_unicode_escape");
+  assert.deepEqual(
+    named.children.map((child) => child.type),
+    ["\\N", "{", "unicode_name", "}"],
+  );
+  assert.equal(named.childForFieldName("name")?.text, "SPACE");
+  const empty = edit(0, 4, "SPACE", "").descendantsOfType("invalid_escape")[0];
+  assert.equal(empty.text, "\\N{}");
+  assert.equal(empty.parent?.type, "invalid_syntax");
+  assert.deepEqual(
+    empty.namedChildren[0].children.map((child) => child.text),
+    ["\\N", "{", "}"],
+  );
+});
+
+test("Editing a literal prefix switches between Unicode names, raw fields and bytes escapes", () => {
+  const edit = editHistory("f'\\N{SPACE}{x}'");
+  let previous = "f";
+  for (const { prefix, names, values, escapes } of [
+    { prefix: "rf", names: [], values: ["SPACE", "x"], escapes: [] },
+    { prefix: "b", names: [], values: [], escapes: ["\\N"] },
+    { prefix: "r", names: [], values: [], escapes: [] },
+    { prefix: "t", names: ["SPACE"], values: ["x"], escapes: [] },
+  ]) {
+    const root = edit(0, 0, previous, prefix);
+    previous = prefix;
+    assert.equal(root.hasError, false);
+    assert.equal(root.descendantsOfType("syntax_issue").length, 0);
+    assert.deepEqual(
+      root.descendantsOfType("unicode_name").map((node) => node.text),
+      names,
+    );
+    assert.deepEqual(
+      root
+        .descendantsOfType("replacement_field")
+        .map((node) => node.childForFieldName("value")?.text),
+      values,
+    );
+    assert.deepEqual(
+      root.descendantsOfType("escape_sequence").map((node) => node.text),
+      escapes,
+    );
+  }
+});
+
 test("Deleting and restoring a closer before a sibling case preserves both clauses", () => {
   const edit = editHistory(
     "match x:\n    case 1:\n        y=(1)\n    case 2: pass\n",
