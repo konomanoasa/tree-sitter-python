@@ -157,6 +157,10 @@ static uint16_t level_size(const uint8_t *end) {
   return (uint16_t)(end[-2] | ((uint16_t)(end[-1] & 3) << 8));
 }
 
+static uint8_t level_clauses(const uint8_t *end) {
+  return end[-1] >> 2;
+}
+
 static Indent saved_indent(const uint8_t *levels, unsigned size) {
   if (!size) return (Indent){.runs = levels};
   const uint8_t *end = levels + size;
@@ -273,7 +277,7 @@ static bool consistent_indent(Indent line, Indent top, int order) {
 static unsigned match_level(const Scanner *scanner) {
   for (unsigned size = scanner->layout_size; size;) {
     const uint8_t *end = scanner->levels + size;
-    if (end[-1] >> 2 == CASE) return size;
+    if (level_clauses(end) == CASE) return size;
     size -= level_size(end);
   }
   return 0;
@@ -291,7 +295,7 @@ static bool at_case_indent(const Scanner *scanner, Indent line) {
   uint64_t next = column(line);
   for (unsigned size = scanner->layout_size; size;) {
     const uint8_t *end = scanner->levels + size;
-    if (end[-1] >> 2 == CASE) {
+    if (level_clauses(end) == CASE) {
       Indent level = saved_indent(scanner->levels, size);
       int order = compare(next, column(level));
       if (order >= 0) return order == 0 && consistent_indent(line, level, 0);
@@ -564,7 +568,7 @@ static bool scan_start(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     if (
       order > 0 &&
       scanner->layout_size &&
-      scanner->levels[scanner->layout_size - 1] >> 2 == CASE
+      level_clauses(scanner->levels + scanner->layout_size) == CASE
     ) {
       if (valid[TOK_CASE_PROBE] && !scanner->checked_trivia)
         return case_probe(scanner, lexer, valid);
@@ -675,7 +679,7 @@ static bool starts_clause(const Scanner *scanner, TSLexer *lexer, Indent next) {
     }
     if (!size) return false;
     const uint8_t *end = scanner->levels + size;
-    clauses = end[-1] >> 2;
+    clauses = level_clauses(end);
     size -= level_size(end);
   }
   if (!clauses) return false;
@@ -1610,6 +1614,8 @@ scan_line(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *top) {
     return emit(lexer, TOK_INCOMPLETE_DIGITS);
   if (valid[TOK_INVALID_DIGITS]) return emit(lexer, TOK_INVALID_DIGITS);
   bool field_level = top && top->level == scanner->groups;
+  if (field_level && padded && valid[TOK_FIELD_CLOSE])
+    return valid[TOK_SPACE] && finish(lexer, TOK_SPACE);
   bool trivia = c == '\\' || (scanner->groups && (end || c == '#'));
   if (scanner->replay_trivia && !trivia && !eof && !padded) {
     if (!valid[TOK_SPACE]) return false;
@@ -1619,6 +1625,7 @@ scan_line(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *top) {
   bool preview = trivia && !scanner->replay_trivia;
   LineLookahead look =
     preview ? after_trivia(scanner, lexer) : line_lookahead(lexer);
+  if (!preview && !top && c == ';') look.recovery_boundary = true;
   if (
     field_groups &&
     valid[TOK_CONVERSION_DROP_GROUP] &&

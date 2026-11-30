@@ -63,6 +63,35 @@ test("Closing a grouping restores the original CRLF suite after a dedent", () =>
   edit(1, 7, "", ")");
 });
 
+test("Deleting nested closers before a semicolon preserves both assignments in the inline suite", () => {
+  const edit = editHistory("if ok: x = ([1]); y = 2\nelse: pass");
+  const damaged = edit(0, 14, "])", "");
+  const statement = damaged.firstNamedChild;
+  const body = statement?.childForFieldName("body");
+  assert.deepEqual(
+    body?.namedChildren.map((node) => node.type),
+    ["assignment", "assignment"],
+  );
+  assert.equal(body?.lastNamedChild?.text, "y = 2");
+  assert.equal(statement?.lastNamedChild?.type, "else_clause");
+  assert.deepEqual(
+    damaged
+      .descendantsOfType("invalid_syntax")
+      .map((node) => [
+        node.firstNamedChild?.type,
+        node.startIndex,
+        node.endIndex,
+      ]),
+    [
+      ["missing_close_bracket", 14, 14],
+      ["missing_close_paren", 14, 14],
+    ],
+  );
+  const repaired = edit(0, 14, "", "])");
+  assert.equal(repaired.hasError, false);
+  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
+});
+
 test("Deleting a closer in an inline suite retains its statement and the matching continuation clause", () => {
   for (const [line, clause, owner, following] of [
     ["if x: y = (1)", "else: pass", "if_statement", "else_clause"],
@@ -133,6 +162,27 @@ test("Completing an exponent at EOF restores its leaves and an adjacent J change
     );
     if (owner === "imaginary") assert.equal(number.lastChild?.type, "J");
   }
+});
+
+test("Trailing field whitespace stays inside a missing brace at EOF and before the outer quote", () => {
+  const edit = editHistory("t'{v:{w  }}'");
+  const truncated = edit(0, 9, "}}'", "");
+  assert.equal(truncated.descendantsOfType("format_text").length, 0);
+  assert.deepEqual(
+    truncated
+      .descendantsOfType("missing_field_close")
+      .map((node) => node.startIndex),
+    [9, 9],
+  );
+  const quoted = edit(0, 9, "", "'");
+  assert.equal(quoted.descendantsOfType("string_content").length, 0);
+  assert.equal(quoted.descendantsOfType("format_text").length, 0);
+  assert.deepEqual(
+    quoted.descendantsOfType("invalid_syntax").map((node) => node.startIndex),
+    [9, 9],
+  );
+  const restored = edit(0, 9, "", "}}");
+  assert.equal(restored.descendantsOfType("syntax_issue").length, 0);
 });
 
 test("Removing and restoring a nested format field brace preserves the outer string", () => {

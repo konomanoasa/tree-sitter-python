@@ -70,10 +70,10 @@ function required($, key, rule, part) {
   return choice(field(key, rule), missing($, part));
 }
 
-function requiredAfterSourceIssues($, part, item) {
+function requiredAfterSourceIssues($, absent, item) {
   return choice(
     item,
-    missing($, part),
+    absent,
     prec.right(seq(repeat1($._source_issue), optional(item))),
   );
 }
@@ -81,7 +81,7 @@ function requiredAfterSourceIssues($, part, item) {
 function assignmentValue($, value) {
   return requiredAfterSourceIssues(
     $,
-    "assignment_value",
+    missing($, "assignment_value"),
     field("value", value),
   );
 }
@@ -161,7 +161,14 @@ function unpackingSequence(item, star, extraStar) {
   );
 }
 
-function delimited(name, close) {
+const delimiters = {
+  paren: ["(", ")"],
+  bracket: ["[", "]"],
+  brace: ["{", "}"],
+};
+
+function delimited(name) {
+  const [, close] = delimiters[name];
   const closing = `close_${name}`;
   return ($, body) =>
     seq(
@@ -171,9 +178,9 @@ function delimited(name, close) {
     );
 }
 
-const parens = delimited("paren", ")");
-const brackets = delimited("bracket", "]");
-const braces = delimited("brace", "}");
+const parens = delimited("paren");
+const brackets = delimited("bracket");
+const braces = delimited("brace");
 
 const binaryOperators = {
   _term: ["*", "@", "/", "//", "%"],
@@ -202,6 +209,14 @@ function operation($, rule) {
   return alias($[rule], $[operationTypes[rule]]);
 }
 
+function binaryPair($, left, operator, right) {
+  return seq(
+    field("left", left),
+    field("operator", operator),
+    required($, "right", right, "operand"),
+  );
+}
+
 function binaryLevels() {
   const rules = {};
   let lower = "_factor";
@@ -209,10 +224,11 @@ function binaryLevels() {
     const operand = lower;
     rules[name] = ($) => choice($[operand], operation($, `${name}_pair`));
     rules[`${name}_pair`] = ($) =>
-      seq(
-        field("left", $[name]),
-        field("operator", ops.length === 1 ? ops[0] : choice(...ops)),
-        required($, "right", $[operand], "operand"),
+      binaryPair(
+        $,
+        $[name],
+        ops.length === 1 ? ops[0] : choice(...ops),
+        $[operand],
       );
     lower = name;
   }
@@ -259,6 +275,10 @@ function basedInteger($, letter, digits, name) {
   );
 }
 
+// One additional recovery outweighs both local preferences for a conversion
+// name and for leaving an ambiguous quote to the outer string.
+const fieldFaultPrecedence = -3;
+
 function conversionPart($, group = $._conversion_group) {
   return choice(
     reserved("conversion", $.identifier),
@@ -287,11 +307,7 @@ function conversionGroup($, balanced) {
   const colon = choice(expressionColon($), ":=");
   const contents = repeat(choice(parts($._balanced_conversion_group), colon));
   return choice(
-    ...[
-      ["paren", "(", ")"],
-      ["bracket", "[", "]"],
-      ["brace", "{", "}"],
-    ].map(([name, left, right]) => {
+    ...Object.entries(delimiters).map(([name, [left, right]]) => {
       const open = alias($[`_open_${name}`], left);
       const close = alias($[`_close_${name}`], right);
       if (balanced) return seq(open, contents, close);
@@ -301,7 +317,7 @@ function conversionGroup($, balanced) {
         open,
         repeat(parts($._conversion_group)),
         choice(
-          $._conversion_drop_group,
+          prec.dynamic(fieldFaultPrecedence, $._conversion_drop_group),
           name === "brace"
             ? seq(boundary, choice(close, suffix))
             : choice(close, seq(boundary, suffix)),
@@ -356,7 +372,10 @@ function replacement($, spec) {
     optional("="),
     optional($.conversion),
     optional(spec),
-    choice(alias($._field_close, "}"), missing($, "field_close")),
+    choice(
+      alias($._field_close, "}"),
+      prec.dynamic(fieldFaultPrecedence, missing($, "field_close")),
+    ),
   );
 }
 
@@ -669,17 +688,12 @@ export default grammar({
       ]),
     ),
     ...Object.fromEntries(
-      [
-        ["paren", "("],
-        ["bracket", "["],
-        ["brace", "{"],
-      ].map(([name, open]) => [
+      Object.entries(delimiters).map(([name, [open]]) => [
         `_${name}_start`,
         ($) =>
           seq(alias($[`_open_${name}`], open), optional($._group_case_choice)),
       ]),
     ),
-    // The shared token lets both parses try the same input before committing to a case.
     _group_case_choice: ($) =>
       choice(
         seq($._stay_in_suite, $._case_branch),
@@ -727,19 +741,9 @@ export default grammar({
     _field_lambda: ($) => seq($._lambda_header, $._field_lambda_end),
 
     _or: ($) => choice($._and, operation($, "_or_pair")),
-    _or_pair: ($) =>
-      seq(
-        field("left", $._or),
-        field("operator", "or"),
-        required($, "right", $._and, "operand"),
-      ),
+    _or_pair: ($) => binaryPair($, $._or, "or", $._and),
     _and: ($) => choice($._not, operation($, "_and_pair")),
-    _and_pair: ($) =>
-      seq(
-        field("left", $._and),
-        field("operator", "and"),
-        required($, "right", $._not, "operand"),
-      ),
+    _and_pair: ($) => binaryPair($, $._and, "and", $._not),
     _not: ($) => choice(operation($, "_negation"), $.comparison, $._bit_or),
     _negation: ($) =>
       seq(field("operator", "not"), required($, "operand", $._not, "operand")),
@@ -775,12 +779,7 @@ export default grammar({
         required($, "operand", $._factor, "operand"),
       ),
     _power: ($) => choice(operation($, "_power_pair"), $._await_primary),
-    _power_pair: ($) =>
-      seq(
-        field("left", $._await_primary),
-        field("operator", "**"),
-        required($, "right", $._factor, "operand"),
-      ),
+    _power_pair: ($) => binaryPair($, $._await_primary, "**", $._factor),
     _await_primary: ($) => choice($._primary, $.await_expression),
     await_expression: ($) =>
       seq("await", required($, "operand", $._primary, "operand")),
@@ -1521,7 +1520,7 @@ export default grammar({
         $._conversion_quote_choice,
         requiredAfterSourceIssues(
           $,
-          "conversion_name",
+          prec.dynamic(fieldFaultPrecedence, missing($, "conversion_name")),
           choice(
             seq(
               prec.dynamic(
@@ -1557,7 +1556,11 @@ export default grammar({
           $._allow_conversion_quote,
         ),
       ),
-    _conversion_outcome: ($) => alias($._conversion_reason, $.invalid_syntax),
+    _conversion_outcome: ($) =>
+      prec.dynamic(
+        fieldFaultPrecedence,
+        alias($._conversion_reason, $.invalid_syntax),
+      ),
     _conversion_number: ($) => choice($.integer, $.float, $.imaginary),
     _conversion_reason: ($) =>
       alias(

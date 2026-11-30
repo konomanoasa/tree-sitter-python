@@ -339,6 +339,50 @@ t'{(x!'a:b':{width}}'
       (string_close))))
 
 ==================
+An empty quoted conversion argument keeps its real field close and format spec
+==================
+f'{x!'':3}'
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (conversion
+          issue: (syntax_issue (invalid_syntax
+            (invalid_conversion (string_literal (string_open) (string_close))))))
+        (format_spec (format_text)))
+      (string_close))))
+
+==================
+A missing field close after an invalid conversion keeps the next formatted operand
+==================
+t'{x!1' + f'{y:3}'
+---
+
+(file
+  (expression_statement
+    (binary_expression
+      left: (template_string
+        (string_prefix)
+        (string_open)
+        (replacement_field
+          value: (identifier)
+          (conversion
+            issue: (syntax_issue (invalid_syntax
+              (invalid_conversion (integer (decimal_digits))))))
+          issue: (syntax_issue (invalid_syntax (missing_field_close))))
+        (string_close))
+      right: (formatted_string
+        (string_prefix)
+        (string_open)
+        (replacement_field value: (identifier) (format_spec (format_text)))
+        (string_close)))))
+
+==================
 Only a leading conversion name survives a multi-token conversion argument
 ==================
 f'{x!1+2:3}'

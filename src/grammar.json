@@ -13230,25 +13230,29 @@
               "value": "}"
             },
             {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_invalid_field_close_issue"
+              "type": "PREC_DYNAMIC",
+              "value": -3,
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_invalid_field_close_issue"
+                    }
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_incomplete_field_close_issue"
+                    }
                   }
-                },
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_incomplete_field_close_issue"
-                  }
-                }
-              ]
+                ]
+              }
             }
           ]
         }
@@ -13363,25 +13367,29 @@
               "value": "}"
             },
             {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_invalid_field_close_issue"
+              "type": "PREC_DYNAMIC",
+              "value": -3,
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_invalid_field_close_issue"
+                    }
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_incomplete_field_close_issue"
+                    }
                   }
-                },
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_incomplete_field_close_issue"
-                  }
-                }
-              ]
+                ]
+              }
             }
           ]
         }
@@ -13483,25 +13491,29 @@
               ]
             },
             {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_invalid_conversion_name_issue"
+              "type": "PREC_DYNAMIC",
+              "value": -3,
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_invalid_conversion_name_issue"
+                    }
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "issue",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_incomplete_conversion_name_issue"
+                    }
                   }
-                },
-                {
-                  "type": "FIELD",
-                  "name": "issue",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_incomplete_conversion_name_issue"
-                  }
-                }
-              ]
+                ]
+              }
             },
             {
               "type": "PREC_RIGHT",
@@ -13690,13 +13702,17 @@
       ]
     },
     "_conversion_outcome": {
-      "type": "ALIAS",
+      "type": "PREC_DYNAMIC",
+      "value": -3,
       "content": {
-        "type": "SYMBOL",
-        "name": "_conversion_reason"
-      },
-      "named": true,
-      "value": "invalid_syntax"
+        "type": "ALIAS",
+        "content": {
+          "type": "SYMBOL",
+          "name": "_conversion_reason"
+        },
+        "named": true,
+        "value": "invalid_syntax"
+      }
     },
     "_conversion_number": {
       "type": "CHOICE",
@@ -14341,8 +14357,12 @@
               "type": "CHOICE",
               "members": [
                 {
-                  "type": "SYMBOL",
-                  "name": "_conversion_drop_group"
+                  "type": "PREC_DYNAMIC",
+                  "value": -3,
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_conversion_drop_group"
+                  }
                 },
                 {
                   "type": "CHOICE",
@@ -14744,8 +14764,12 @@
               "type": "CHOICE",
               "members": [
                 {
-                  "type": "SYMBOL",
-                  "name": "_conversion_drop_group"
+                  "type": "PREC_DYNAMIC",
+                  "value": -3,
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_conversion_drop_group"
+                  }
                 },
                 {
                   "type": "CHOICE",
@@ -15147,8 +15171,12 @@
               "type": "CHOICE",
               "members": [
                 {
-                  "type": "SYMBOL",
-                  "name": "_conversion_drop_group"
+                  "type": "PREC_DYNAMIC",
+                  "value": -3,
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_conversion_drop_group"
+                  }
                 },
                 {
                   "type": "SEQ",
