@@ -4,7 +4,7 @@ import python from "@konomanoasa/tree-sitter-python";
 import Parser from "tree-sitter";
 import { createParser } from "./support/parser.js";
 
-test("Final captures keep soft keywords, call sites and leaves inside syntax issues distinct", () => {
+test("Soft keywords, method calls and formatted strings retain their contextual captures", () => {
   const parts = [
     ["match", "variable"],
     [" "],
@@ -29,40 +29,31 @@ test("Final captures keep soft keywords, call sites and leaves inside syntax iss
     ["run", "function.method.call"],
     ["(", "punctuation.bracket"],
     ["x", "variable.parameter"],
-    ["=", "operator"],
+    ["=", "punctuation.delimiter"],
     ["1.5E-2", "number.float"],
     [")", "punctuation.bracket"],
     ["\n"],
-    ["f'", "string"],
+    ["f", "string"],
+    ["'", "punctuation.delimiter"],
     ["{", "punctuation.special"],
     ["x", "variable"],
     [":", "punctuation.delimiter"],
     ["{", "punctuation.special"],
     ["y", "variable"],
-    [":", "punctuation.delimiter"],
-    ["{", "punctuation.special"],
-    ["z", "variable"],
-    ["}}}", "punctuation.special"],
-    ["'", "string"],
+    ["}}", "punctuation.special"],
+    ["'", "punctuation.delimiter"],
     ["\n"],
     ["x", "variable"],
     [" "],
     ["=", "operator"],
     [" "],
-    ["'", "string"],
-    ["\\xF"],
-    ["'", "string"],
+    ["'", "punctuation.delimiter"],
+    ["\\xFF", "string.escape"],
+    ["'", "punctuation.delimiter"],
     ["  "],
     ["# note", "comment"],
     ["\n"],
     ["0b10", "number"],
-    ["23"],
-    ["0", "number"],
-    ["4"],
-    ["\n"],
-    ["value", "variable"],
-    [" "],
-    ["=", "operator"],
   ];
   const source = parts.map(([fragment]) => fragment).join("");
   const tree = createParser().parse(source);
@@ -92,6 +83,92 @@ function leafCaptures(source) {
   return [...final.values()];
 }
 
+test("Parameter and argument markers keep distinct captures from expression operators", () => {
+  const source = [
+    "def f(a, /, *, b=1): pass",
+    "g = lambda a, /, *, b=1: a * b / 2 ** 3",
+    "def h(*args, **kwargs): pass",
+    "h(*args, b=2, **kwargs)",
+  ].join("\n");
+  assert.deepEqual(
+    leafCaptures(source).filter(([text]) =>
+      ["*", "**", "/", "="].includes(text),
+    ),
+    [
+      ["/", "punctuation.delimiter"],
+      ["*", "punctuation.delimiter"],
+      ["=", "punctuation.delimiter"],
+      ["=", "operator"],
+      ["/", "punctuation.delimiter"],
+      ["*", "punctuation.delimiter"],
+      ["=", "punctuation.delimiter"],
+      ["*", "operator"],
+      ["/", "operator"],
+      ["**", "operator"],
+      ["*", "punctuation.special"],
+      ["**", "punctuation.special"],
+      ["*", "punctuation.special"],
+      ["=", "punctuation.delimiter"],
+      ["**", "punctuation.special"],
+    ],
+  );
+});
+
+test("Stars and equals use their owner in imports, exception groups, patterns and type declarations", () => {
+  const source = [
+    "from a import *",
+    "try: pass\nexcept* E: pass",
+    "head, *tail = [*xs, {**d}]",
+    "match v:\n    case C(x=[*xs], y={**rest}): pass",
+    "type Alias[*Ts = *tuple[int], **P = Params] = T",
+    "a = b * c ** d",
+  ].join("\n");
+  assert.deepEqual(
+    leafCaptures(source).filter(([text]) => ["*", "**", "="].includes(text)),
+    [
+      ["*", "character.special"],
+      ["*", "keyword.exception"],
+      ["*", "punctuation.special"],
+      ["=", "operator"],
+      ["*", "punctuation.special"],
+      ["**", "punctuation.special"],
+      ["=", "punctuation.delimiter"],
+      ["*", "punctuation.special"],
+      ["=", "punctuation.delimiter"],
+      ["**", "punctuation.special"],
+      ["*", "punctuation.special"],
+      ["=", "punctuation.delimiter"],
+      ["*", "punctuation.special"],
+      ["**", "punctuation.special"],
+      ["=", "punctuation.delimiter"],
+      ["=", "operator"],
+      ["=", "operator"],
+      ["*", "operator"],
+      ["**", "operator"],
+    ],
+  );
+});
+
+test("Loop headers and membership comparisons distinguish each in keyword", () => {
+  const source =
+    "for xs in groups:\n    [x for x in xs if x in allowed and x not in excluded]";
+  assert.deepEqual(
+    leafCaptures(source).filter(([text]) => text === "in"),
+    [
+      ["in", "keyword.repeat"],
+      ["in", "keyword.repeat"],
+      ["in", "keyword.operator"],
+      ["in", "keyword.operator"],
+    ],
+  );
+  for (const header of ["for x in xs: pass", "async for x in xs:\n    pass"]) {
+    assert.deepEqual(
+      leafCaptures(header).filter(([text]) => text === "in"),
+      [["in", "keyword.repeat"]],
+    );
+  }
+});
+
 test("Numeric captures cover each prefix, digit run, separator, exponent and imaginary unit", () => {
   assert.deepEqual(leafCaptures("-0X_CA_FE + .5E-2_0 + 3e+4J"), [
     ["-", "operator"],
@@ -118,9 +195,9 @@ test("Numeric captures cover each prefix, digit run, separator, exponent and ima
 });
 
 test("Unicode escape leaves keep their escape capture next to replacement field braces", () => {
-  assert.deepEqual(leafCaptures("f'\\N{LINE FEED}{x:\\N{}}'"), [
+  assert.deepEqual(leafCaptures("f'\\N{LINE FEED}{x:\\N{SPACE}}'"), [
     ["f", "string"],
-    ["'", "string"],
+    ["'", "punctuation.delimiter"],
     ["\\N", "string.escape"],
     ["{", "string.escape"],
     ["LINE FEED", "string.escape"],
@@ -130,8 +207,9 @@ test("Unicode escape leaves keep their escape capture next to replacement field 
     [":", "punctuation.delimiter"],
     ["\\N", "string.escape"],
     ["{", "string.escape"],
+    ["SPACE", "string.escape"],
     ["}", "string.escape"],
     ["}", "punctuation.special"],
-    ["'", "string"],
+    ["'", "punctuation.delimiter"],
   ]);
 });

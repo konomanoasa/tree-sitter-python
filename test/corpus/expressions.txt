@@ -10,7 +10,78 @@ Exponentiation binds inside a leading minus and permits a negative exponent
       operand: (binary_expression
         left: (identifier)
         right: (unary_expression
-          operand: (integer (decimal_digits)))))))
+          operand: (integer
+            (decimal_digits)))))))
+
+==================
+Await requires a primary operand
+:error
+==================
+result = await *obj.run(*args) + tail
+---
+
+
+
+==================
+A subscript requires an index
+:error
+==================
+values = {key: table[]}
+---
+
+==================
+A dictionary pair requires a value
+:error
+==================
+values = {other:}
+---
+
+
+
+==================
+An attribute requires a name after its dot
+:error
+==================
+obj.
+---
+
+
+
+==================
+Adjacent or and else keywords do not start an octal literal or an exponent
+==================
+0or x
+0if .5else 2
+---
+
+(file
+  (expression_statement
+    (boolean_expression
+      left: (integer
+        (decimal_digits))
+      right: (identifier)))
+  (expression_statement
+    (conditional_expression
+      consequence: (integer
+        (decimal_digits))
+      condition: (float
+        (decimal_digits))
+      alternative: (integer
+        (decimal_digits)))))
+
+==================
+A leading zero before a nonzero digit cannot end a number at else
+:error
+==================
+a if 02else b
+---
+
+==================
+An exponent sign requires a digit at EOF
+:error
+==================
+1e+
+---
 
 ==================
 Dictionary comprehension unpacking accepts a conditional expression
@@ -58,23 +129,20 @@ row[*a if cond else b]
         iterable: (identifier)))))
 
 ==================
-A named expression may continue after a comment inside parentheses
+A starred element requires a separator before another name
+:error
 ==================
-if (x := # next physical line
-    item): pass
+[*a b, c]
 ---
 
-(file
-  (if_statement
-    condition: (parenthesized_expression
-      (assignment_expression
-        target: (identifier)
-        (comment
-          (comment_marker)
-          (comment_content))
-        value: (identifier)))
-    body: (suite
-      (pass_statement))))
+==================
+A starred argument requires a separator before another name
+:error
+==================
+print(key=1, *a b, **rest)
+---
+
+
 
 ==================
 A comprehension keeps its result, iteration target, iterable and filter
@@ -99,20 +167,6 @@ A comprehension keeps its result, iteration target, iterable and filter
           right: (identifier))))))
 
 ==================
-A Beria Erfe identifier from Unicode 17 retains its source spelling
-==================
-𖺠 = (0x_FF, .5e+2, 03j)
----
-
-(file
-  (assignment
-    target: (identifier)
-    value: (tuple
-      (integer (hex_digits))
-      (float (decimal_digits) (exponent_part (decimal_digits)))
-      (imaginary (decimal_digits)))))
-
-==================
 Target unpacking preserves each slice bound and step
 ==================
 a, *z = values[1::2]
@@ -127,8 +181,29 @@ a, *z = values[1::2]
     value: (subscript
       object: (identifier)
       (slice
-        start: (integer (decimal_digits))
-        step: (integer (decimal_digits))))))
+        start: (integer
+          (decimal_digits))
+        step: (integer
+          (decimal_digits))))))
+
+==================
+A Beria Erfe identifier from Unicode 17 retains its source spelling
+==================
+𖺠 = (0x_FF, .5e+2, 03j)
+---
+
+(file
+  (assignment
+    target: (identifier)
+    value: (tuple
+      (integer
+        (hex_digits))
+      (float
+        (decimal_digits)
+        (exponent_part
+          (decimal_digits)))
+      (imaginary
+        (decimal_digits)))))
 
 ==================
 A lambda owns positional-only, defaulted and keyword-only parameters
@@ -144,7 +219,8 @@ lambda a, /, b=1, *, c, **kw: a
           name: (identifier))
         (default_parameter
           name: (identifier)
-          default: (integer (decimal_digits)))
+          default: (integer
+            (decimal_digits)))
         (parameter
           name: (identifier))
         (variadic_keyword_parameter
@@ -152,116 +228,85 @@ lambda a, /, b=1, *, c, **kw: a
       body: (identifier))))
 
 ==================
-An incomplete inner mapping and list own their respective missing delimiters
+An unfinished comprehension keyword cannot close a list
+:error
+==================
+[*items fo
+---
+
+
+
+==================
+Nested list and dictionary displays require both closers
+:error
 ==================
 [{1: 2
 ---
 
-(file
-  (expression_statement
-    (list
-      (dictionary
-        (dictionary_pair
-          key: (integer (decimal_digits))
-          value: (integer (decimal_digits)))
-        issue: (syntax_issue
-          (incomplete_syntax
-            (missing_close_brace))))
-      issue: (syntax_issue
-        (incomplete_syntax
-          (missing_close_bracket))))))
+
 
 ==================
-An operand missing at a comma belongs to the binary expression
+A starred expression requires an operand before the logical newline
+:error
+==================
+*a, *b, *
+next_value = 1
+---
+
+
+
+==================
+A named expression may continue after a comment inside parentheses
+==================
+if (x := # next physical line
+    item): pass
+---
+
+(file
+  (if_statement
+    condition: (parenthesized_expression
+      (assignment_expression
+        target: (identifier)
+        (comment
+          (comment_marker)
+          (comment_content))
+        value: (identifier)))
+    body: (suite
+      (pass_statement))))
+
+==================
+A comma cannot supply the right operand of a binary expression
+:error
 ==================
 [x + , y]
 ---
 
-(file
-  (expression_statement
-    (list
-      (binary_expression
-        left: (identifier)
-        issue: (syntax_issue
-          (invalid_syntax
-            (missing_operand))))
-      (identifier))))
+
 
 ==================
-Adjacent or and else keywords do not start an octal literal or an exponent
-==================
-0or x
-0if .5else 2
----
-
-(file
-  (expression_statement
-    (boolean_expression
-      left: (integer (decimal_digits))
-      right: (identifier)))
-  (expression_statement
-    (conditional_expression
-      consequence: (integer (decimal_digits))
-      condition: (float (decimal_digits))
-      alternative: (integer (decimal_digits)))))
-
-==================
-An exponent sign at EOF can acquire a digit
-==================
-1e+
----
-
-(file
-  (expression_statement
-    (float
-      (number_fragment)
-      issue: (syntax_issue
-        (incomplete_syntax
-          (missing_digits))))))
-
-==================
-Whitespace after a hexadecimal prefix terminates the incomplete token
+Whitespace cannot separate hexadecimal digits from their prefix
+:error
 ==================
 [0x , 1]
 ---
 
-(file
-  (expression_statement
-    (list
-      (integer
-        (number_fragment)
-        issue: (syntax_issue
-          (invalid_syntax
-            (missing_digits))))
-      (integer (decimal_digits)))))
-
 ==================
-Invalid radix digits retain their runs and the valid digits between them
+A binary integer cannot start with two
+:error
 ==================
-x = [0b2, 0b102304, 0O7_89, 0x89]
+x = [0b2]
 ---
 
-(file
-  (assignment
-    target: (identifier)
-    value: (list
-      (integer
-        (number_fragment)
-        issue: (syntax_issue
-          (invalid_syntax
-            (invalid_base_digit))))
-      (integer
-        (number_fragment)
-        issue: (syntax_issue
-          (invalid_syntax
-            (invalid_base_digit)))
-        (number_fragment)
-        issue: (syntax_issue
-          (invalid_syntax
-            (invalid_base_digit))))
-      (integer
-        (number_fragment)
-        issue: (syntax_issue
-          (invalid_syntax
-            (invalid_base_digit))))
-      (integer (hex_digits)))))
+==================
+A binary integer rejects a nonbinary digit after valid digits
+:error
+==================
+x = [0b102304]
+---
+
+==================
+An octal integer rejects eight after an underscore
+:error
+==================
+x = [0O7_89]
+---

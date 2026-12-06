@@ -6,22 +6,7 @@
 enum Token {
   TOK_LINE_START,
   TOK_INDENT,
-  TOK_MATCH_INDENT,
-  TOK_CASE_PROBE,
-  TOK_CASE_BRANCH,
-  TOK_CASE_DEDENT,
-  TOK_CASE_MARGIN,
-  TOK_ALLOW_CASE_BREAK,
-  TOK_CONTINUED_CASE,
-  TOK_CASE_COLON,
-  TOK_RECOVERED_CASE_START,
-  TOK_IF_SUITE_START,
-  TOK_LOOP_SUITE_START,
   TOK_TRY_SUITE_START,
-  TOK_EXCEPT_SUITE_START,
-  TOK_EXCEPT_GROUP_SUITE_START,
-  TOK_DEFAULT_EXCEPT_SUITE_START,
-  TOK_TRY_ELSE_SUITE_START,
   TOK_DEDENT,
   TOK_NEWLINE,
   TOK_SPACE,
@@ -32,50 +17,10 @@ enum Token {
   TOK_CLOSE_BRACKET,
   TOK_OPEN_BRACE,
   TOK_CLOSE_BRACE,
-  TOK_INVALID_ASSIGNMENT_VALUE,
-  TOK_INCOMPLETE_ASSIGNMENT_VALUE,
-  TOK_INVALID_CLOSE_PAREN,
-  TOK_INCOMPLETE_CLOSE_PAREN,
-  TOK_INVALID_STRING_CLOSE,
-  TOK_INCOMPLETE_STRING_CLOSE,
-  TOK_INVALID_FIELD_CLOSE,
-  TOK_INCOMPLETE_FIELD_CLOSE,
-  TOK_INVALID_FIELD_VALUE,
-  TOK_INCOMPLETE_FIELD_VALUE,
-  TOK_INVALID_ESCAPE,
-  TOK_INCOMPLETE_ESCAPE,
-  TOK_STRAY_BRACE,
-  TOK_NON_ASCII,
-  TOK_NUL,
-  TOK_ENCODING,
-  TOK_INVALID_CLOSE_BRACKET,
-  TOK_INCOMPLETE_CLOSE_BRACKET,
-  TOK_INVALID_CLOSE_BRACE,
-  TOK_INCOMPLETE_CLOSE_BRACE,
-  TOK_INVALID_OPERAND,
-  TOK_INCOMPLETE_OPERAND,
-  TOK_INVALID_CONDITION,
-  TOK_INCOMPLETE_CONDITION,
-  TOK_INVALID_COLON,
-  TOK_INCOMPLETE_COLON,
-  TOK_INVALID_SUITE,
-  TOK_INCOMPLETE_SUITE,
-  TOK_UNEXPECTED_INDENT,
-  TOK_CASE_EXCESS,
-  TOK_CASE_EMPTY_BODY,
-  TOK_BAD_DEDENT,
-  TOK_TAB_INDENT,
-  TOK_INVALID_DIGITS,
-  TOK_INCOMPLETE_DIGITS,
-  TOK_INVALID_CONVERSION_NAME,
-  TOK_INCOMPLETE_CONVERSION_NAME,
-  TOK_BAD_BASE_DIGITS,
   TOK_GROUPED_INTEGER_START,
   TOK_BASED_INTEGER_START,
   TOK_FLOAT_START,
   TOK_IMAGINARY_START,
-  TOK_PARTIAL_BASED_INTEGER,
-  TOK_PARTIAL_FLOAT_START,
   TOK_NUMBER_SEPARATOR,
   TOK_FRACTION_DIGITS,
   TOK_LOWER_EXPONENT,
@@ -83,10 +28,6 @@ enum Token {
   TOK_LOWER_IMAGINARY_UNIT,
   TOK_UPPER_IMAGINARY_UNIT,
   TOK_NUMBER_END,
-  TOK_RADIX_PREFIX,
-  TOK_RADIX_DIGITS,
-  TOK_RADIX_SEPARATOR,
-  TOK_RADIX_END,
   TOK_TEXT_PREFIX,
   TOK_BYTES_PREFIX,
   TOK_FORMAT_PREFIX,
@@ -99,24 +40,16 @@ enum Token {
   TOK_NAMED_ESCAPE_OPEN,
   TOK_UNICODE_NAME,
   TOK_NAMED_ESCAPE_CLOSE,
-  TOK_INVALID_NAME_END,
-  TOK_INCOMPLETE_NAME_END,
   TOK_ESCAPED_BRACE,
   TOK_FIELD_OPEN,
   TOK_FIELD_CLOSE,
-  TOK_CONVERSION_LITERAL_START,
-  TOK_CONVERSION_PROBE,
-  TOK_CONVERSION_BRANCH,
-  TOK_CONVERSION_DROP_GROUP,
-  TOK_CONVERSION_PAREN_BOUNDARY,
-  TOK_CONVERSION_BRACKET_BOUNDARY,
-  TOK_CONVERSION_BRACE_BOUNDARY,
-  TOK_PLAIN_CONVERSION,
-  TOK_ALLOW_CONVERSION_QUOTE,
+  TOK_CONVERSION_START,
   TOK_FORMAT_COLON,
   TOK_EXPRESSION_COLON,
-  TOK_INVALID_LAZY,
-  TOK_FIELD_LAMBDA_END,
+  TOK_LAZY_IMPORT,
+  TOK_ORDINARY_MODULE_START,
+  TOK_FUTURE_MODULE_START,
+  TOK_FUTURE_FEATURE,
   TOK_FORMAT_TEXT,
   TOK_COMMENT_MARKER,
   TOK_COMMENT_CONTENT,
@@ -125,16 +58,133 @@ enum Token {
   TOKEN_COUNT
 };
 
-static inline int32_t nfkc_future_letter(int32_t codepoint) {
-  if (codepoint < 128) return codepoint;
+static inline const char *nfkc_import_spelling(int32_t codepoint) {
   switch (codepoint) {
+    case 0x2131:
+    case 0xa7f3:
+    case 0xff26:
+    case 0x1d405:
+    case 0x1d439:
+    case 0x1d46d:
+    case 0x1d4d5:
+    case 0x1d509:
+    case 0x1d53d:
+    case 0x1d571:
+    case 0x1d5a5:
+    case 0x1d5d9:
+    case 0x1d60d:
+    case 0x1d641:
+    case 0x1d675:
+      return "F";
+    case 0x1d38:
+    case 0x2112:
+    case 0x216c:
+    case 0xff2c:
+    case 0x1d40b:
+    case 0x1d43f:
+    case 0x1d473:
+    case 0x1d4db:
+    case 0x1d50f:
+    case 0x1d543:
+    case 0x1d577:
+    case 0x1d5ab:
+    case 0x1d5df:
+    case 0x1d613:
+    case 0x1d647:
+    case 0x1d67b:
+      return "L";
+    case 0x1d41:
+    case 0xff35:
+    case 0x1d414:
+    case 0x1d448:
+    case 0x1d47c:
+    case 0x1d4b0:
+    case 0x1d4e4:
+    case 0x1d518:
+    case 0x1d54c:
+    case 0x1d580:
+    case 0x1d5b4:
+    case 0x1d5e8:
+    case 0x1d61c:
+    case 0x1d650:
+    case 0x1d684:
+      return "U";
     case 0xfe33:
     case 0xfe34:
     case 0xfe4d:
     case 0xfe4e:
     case 0xfe4f:
     case 0xff3f:
-      return '_';
+      return "_";
+    case 0xaa:
+    case 0x1d43:
+    case 0x2090:
+    case 0xff41:
+    case 0x1d41a:
+    case 0x1d44e:
+    case 0x1d482:
+    case 0x1d4b6:
+    case 0x1d4ea:
+    case 0x1d51e:
+    case 0x1d552:
+    case 0x1d586:
+    case 0x1d5ba:
+    case 0x1d5ee:
+    case 0x1d622:
+    case 0x1d656:
+    case 0x1d68a:
+      return "a";
+    case 0x1d47:
+    case 0xff42:
+    case 0x1d41b:
+    case 0x1d44f:
+    case 0x1d483:
+    case 0x1d4b7:
+    case 0x1d4eb:
+    case 0x1d51f:
+    case 0x1d553:
+    case 0x1d587:
+    case 0x1d5bb:
+    case 0x1d5ef:
+    case 0x1d623:
+    case 0x1d657:
+    case 0x1d68b:
+      return "b";
+    case 0x1d9c:
+    case 0x217d:
+    case 0xff43:
+    case 0x1d41c:
+    case 0x1d450:
+    case 0x1d484:
+    case 0x1d4b8:
+    case 0x1d4ec:
+    case 0x1d520:
+    case 0x1d554:
+    case 0x1d588:
+    case 0x1d5bc:
+    case 0x1d5f0:
+    case 0x1d624:
+    case 0x1d658:
+    case 0x1d68c:
+      return "c";
+    case 0x1d48:
+    case 0x2146:
+    case 0x217e:
+    case 0xff44:
+    case 0x1d41d:
+    case 0x1d451:
+    case 0x1d485:
+    case 0x1d4b9:
+    case 0x1d4ed:
+    case 0x1d521:
+    case 0x1d555:
+    case 0x1d589:
+    case 0x1d5bd:
+    case 0x1d5f1:
+    case 0x1d625:
+    case 0x1d659:
+    case 0x1d68d:
+      return "d";
     case 0x1d49:
     case 0x2091:
     case 0x212f:
@@ -152,7 +202,7 @@ static inline int32_t nfkc_future_letter(int32_t codepoint) {
     case 0x1d626:
     case 0x1d65a:
     case 0x1d68e:
-      return 'e';
+      return "e";
     case 0x1da0:
     case 0xff46:
     case 0x1d41f:
@@ -168,7 +218,151 @@ static inline int32_t nfkc_future_letter(int32_t codepoint) {
     case 0x1d627:
     case 0x1d65b:
     case 0x1d68f:
-      return 'f';
+      return "f";
+    case 0x1d4d:
+    case 0x210a:
+    case 0xff47:
+    case 0x1d420:
+    case 0x1d454:
+    case 0x1d488:
+    case 0x1d4f0:
+    case 0x1d524:
+    case 0x1d558:
+    case 0x1d58c:
+    case 0x1d5c0:
+    case 0x1d5f4:
+    case 0x1d628:
+    case 0x1d65c:
+    case 0x1d690:
+      return "g";
+    case 0x2b0:
+    case 0x2095:
+    case 0x210e:
+    case 0xff48:
+    case 0x1d421:
+    case 0x1d489:
+    case 0x1d4bd:
+    case 0x1d4f1:
+    case 0x1d525:
+    case 0x1d559:
+    case 0x1d58d:
+    case 0x1d5c1:
+    case 0x1d5f5:
+    case 0x1d629:
+    case 0x1d65d:
+    case 0x1d691:
+      return "h";
+    case 0x1d62:
+    case 0x2071:
+    case 0x2139:
+    case 0x2148:
+    case 0x2170:
+    case 0xff49:
+    case 0x1d422:
+    case 0x1d456:
+    case 0x1d48a:
+    case 0x1d4be:
+    case 0x1d4f2:
+    case 0x1d526:
+    case 0x1d55a:
+    case 0x1d58e:
+    case 0x1d5c2:
+    case 0x1d5f6:
+    case 0x1d62a:
+    case 0x1d65e:
+    case 0x1d692:
+      return "i";
+    case 0x2173:
+      return "iv";
+    case 0x2e1:
+    case 0x2097:
+    case 0x2113:
+    case 0x217c:
+    case 0xff4c:
+    case 0x1d425:
+    case 0x1d459:
+    case 0x1d48d:
+    case 0x1d4c1:
+    case 0x1d4f5:
+    case 0x1d529:
+    case 0x1d55d:
+    case 0x1d591:
+    case 0x1d5c5:
+    case 0x1d5f9:
+    case 0x1d62d:
+    case 0x1d661:
+    case 0x1d695:
+      return "l";
+    case 0x1d50:
+    case 0x2098:
+    case 0x217f:
+    case 0xff4d:
+    case 0x1d426:
+    case 0x1d45a:
+    case 0x1d48e:
+    case 0x1d4c2:
+    case 0x1d4f6:
+    case 0x1d52a:
+    case 0x1d55e:
+    case 0x1d592:
+    case 0x1d5c6:
+    case 0x1d5fa:
+    case 0x1d62e:
+    case 0x1d662:
+    case 0x1d696:
+      return "m";
+    case 0x207f:
+    case 0x2099:
+    case 0xff4e:
+    case 0x1d427:
+    case 0x1d45b:
+    case 0x1d48f:
+    case 0x1d4c3:
+    case 0x1d4f7:
+    case 0x1d52b:
+    case 0x1d55f:
+    case 0x1d593:
+    case 0x1d5c7:
+    case 0x1d5fb:
+    case 0x1d62f:
+    case 0x1d663:
+    case 0x1d697:
+      return "n";
+    case 0xba:
+    case 0x1d52:
+    case 0x2092:
+    case 0x2134:
+    case 0xff4f:
+    case 0x1d428:
+    case 0x1d45c:
+    case 0x1d490:
+    case 0x1d4f8:
+    case 0x1d52c:
+    case 0x1d560:
+    case 0x1d594:
+    case 0x1d5c8:
+    case 0x1d5fc:
+    case 0x1d630:
+    case 0x1d664:
+    case 0x1d698:
+      return "o";
+    case 0x1d56:
+    case 0x209a:
+    case 0xff50:
+    case 0x1d429:
+    case 0x1d45d:
+    case 0x1d491:
+    case 0x1d4c5:
+    case 0x1d4f9:
+    case 0x1d52d:
+    case 0x1d561:
+    case 0x1d595:
+    case 0x1d5c9:
+    case 0x1d5fd:
+    case 0x1d631:
+    case 0x1d665:
+    case 0x1d699:
+      return "p";
     case 0x2b3:
     case 0x1d63:
     case 0xff52:
@@ -185,7 +379,28 @@ static inline int32_t nfkc_future_letter(int32_t codepoint) {
     case 0x1d633:
     case 0x1d667:
     case 0x1d69b:
-      return 'r';
+      return "r";
+    case 0x17f:
+    case 0x2e2:
+    case 0x209b:
+    case 0xff53:
+    case 0x1d42c:
+    case 0x1d460:
+    case 0x1d494:
+    case 0x1d4c8:
+    case 0x1d4fc:
+    case 0x1d530:
+    case 0x1d564:
+    case 0x1d598:
+    case 0x1d5cc:
+    case 0x1d600:
+    case 0x1d634:
+    case 0x1d668:
+    case 0x1d69c:
+      return "s";
+    case 0xfb05:
+    case 0xfb06:
+      return "st";
     case 0x1d57:
     case 0x209c:
     case 0xff54:
@@ -202,7 +417,7 @@ static inline int32_t nfkc_future_letter(int32_t codepoint) {
     case 0x1d635:
     case 0x1d669:
     case 0x1d69d:
-      return 't';
+      return "t";
     case 0x1d58:
     case 0x1d64:
     case 0xff55:
@@ -219,8 +434,60 @@ static inline int32_t nfkc_future_letter(int32_t codepoint) {
     case 0x1d636:
     case 0x1d66a:
     case 0x1d69e:
-      return 'u';
-    default: return codepoint;
+      return "u";
+    case 0x1d5b:
+    case 0x1d65:
+    case 0x2174:
+    case 0xff56:
+    case 0x1d42f:
+    case 0x1d463:
+    case 0x1d497:
+    case 0x1d4cb:
+    case 0x1d4ff:
+    case 0x1d533:
+    case 0x1d567:
+    case 0x1d59b:
+    case 0x1d5cf:
+    case 0x1d603:
+    case 0x1d637:
+    case 0x1d66b:
+    case 0x1d69f:
+      return "v";
+    case 0x2175:
+      return "vi";
+    case 0x2b7:
+    case 0xff57:
+    case 0x1d430:
+    case 0x1d464:
+    case 0x1d498:
+    case 0x1d4cc:
+    case 0x1d500:
+    case 0x1d534:
+    case 0x1d568:
+    case 0x1d59c:
+    case 0x1d5d0:
+    case 0x1d604:
+    case 0x1d638:
+    case 0x1d66c:
+    case 0x1d6a0:
+      return "w";
+    case 0x2b8:
+    case 0xff59:
+    case 0x1d432:
+    case 0x1d466:
+    case 0x1d49a:
+    case 0x1d4ce:
+    case 0x1d502:
+    case 0x1d536:
+    case 0x1d56a:
+    case 0x1d59e:
+    case 0x1d5d2:
+    case 0x1d606:
+    case 0x1d63a:
+    case 0x1d66e:
+    case 0x1d6a2:
+      return "y";
+    default: return 0;
   }
 }
 

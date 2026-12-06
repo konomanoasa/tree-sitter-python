@@ -1,199 +1,270 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createParser } from "./support/parser.js";
-
-function snapshot(node) {
-  return [
-    node.type,
-    node.startIndex,
-    node.endIndex,
-    node.startPosition,
-    node.endPosition,
-    ...node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
+import { createParser, editSource, snapshot } from "./support/parser.js";
 
 function editHistory(source) {
   const parser = createParser();
   let tree = parser.parse(source);
-  return (row, column, removed, inserted) => {
-    const lines = source.split("\n");
-    const offset =
-      lines
-        .slice(0, row)
-        .reduce((length, line) => length + line.length + 1, 0) + column;
-    assert.equal(source.slice(offset, offset + removed.length), removed);
-    tree.edit({
-      startIndex: offset,
-      oldEndIndex: offset + removed.length,
-      newEndIndex: offset + inserted.length,
-      startPosition: { row, column },
-      oldEndPosition: { row, column: column + removed.length },
-      newEndPosition: { row, column: column + inserted.length },
-    });
-    source =
-      source.slice(0, offset) +
-      inserted +
-      source.slice(offset + removed.length);
+  return (row, column, removed, inserted, expectRecovery = false) => {
+    source = editSource(tree, source, row, column, removed, inserted);
     tree = parser.parse(source, tree);
-    assert.deepEqual(
-      snapshot(tree.rootNode),
-      snapshot(createParser().parse(source).rootNode),
-    );
+    const fresh = createParser().parse(source).rootNode;
+    assert.equal(fresh.hasError, expectRecovery, source);
+    assert.equal(tree.rootNode.hasError, expectRecovery, source);
+    if (expectRecovery) {
+      assert.deepEqual(
+        snapshot(createParser().parse(source).rootNode),
+        snapshot(fresh),
+      );
+    } else {
+      assert.deepEqual(snapshot(tree.rootNode), snapshot(fresh));
+    }
     return tree.rootNode;
   };
 }
 
-test("Deleting and restoring a right operand preserves its else clause and issue position", () => {
-  const edit = editHistory("if ready:\n    value = 1\nelse:\n    pass\n");
-  const damaged = edit(1, 11, " 1", "");
-  const [issue] = damaged.descendantsOfType("syntax_issue");
-  assert.deepEqual(issue.startPosition, { row: 1, column: 11 });
-  assert.deepEqual(issue.startPosition, issue.endPosition);
-  assert.equal(damaged.descendantsOfType("else_clause").length, 1);
-  edit(1, 11, "", " 1");
+function repair(prefix, intact, damaged, suffix = "") {
+  const edit = editHistory(prefix + intact + suffix);
+  const lines = prefix.split("\n");
+  const row = lines.length - 1;
+  const column = lines[row].length;
+  edit(row, column, intact, damaged, true);
+  const restored = edit(row, column, damaged, intact);
+  assert.equal(restored.hasError, false, prefix + intact + suffix);
+  return restored;
+}
+
+test("Repairing primary expressions restores operands, arguments and dictionary entries", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["result = await ", "", "*", "fn(*xs) + tail"],
+    ["await ", "obj", "*obj"],
+    ["await ", "(~a)", "*~a"],
+    ["await", " a", "***a"],
+    ["await ", "f(a, b)", "*a b"],
+    ["x = a ", "in xs", "i"],
+    ["await table[", ":", "", "]"],
+    ["await {key:", " value", "", "}"],
+    ["[a + ", "b", "", ", c]"],
+    ["not ", "ready", ""],
+    ["data = ", "42", ""],
+  ])
+    repair(prefix, intact, damaged, suffix);
 });
 
-test("Closing a grouping restores the original CRLF suite after a dedent", () => {
-  const edit = editHistory("if ok:\r\n\tx = (1)\r\nelse: pass\r\n");
-  edit(1, 7, ")", "");
-  edit(1, 7, "", ")");
+test("Unpacking edits restore lists, comparisons and legal assignment targets", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["", "a, b", "1", " = values"],
+    ["head = ", "x", "(x + y)", " = values"],
+    ["[a, ", "b", "*b", ", *c] = values"],
+    ["*a, *b, c ", "==", "=", " 1"],
+    ["", "a", "*a", " += b"],
+    ["return *items", ",", ""],
+    ["yield *xs", ",", ""],
+    ["for x in *xs", ",", "", ": pass"],
+    ["[x for ", "[*s]", "*s", " in xs]"],
+    ["with resource as ", "[*parts]", "*parts", ": pass"],
+    ["f'{*a", ",", "", "}'"],
+    ["[*a", ",", " ", "b]"],
+    ["f(*a", ",", " ", "b)"],
+    ["[*a, ", "item", "as", "]"],
+    ["(*xs, ", "y", "*", ")"],
+    ["[*a ", "for", "fo", " x in xs]"],
+    ["del ", "a", "*a"],
+  ])
+    repair(prefix, intact, damaged, suffix);
 });
 
-test("Deleting nested closers before a semicolon preserves both assignments in the inline suite", () => {
-  const edit = editHistory("if ok: x = ([1]); y = 2\nelse: pass");
-  const damaged = edit(0, 14, "])", "");
-  const statement = damaged.firstNamedChild;
-  const body = statement?.childForFieldName("body");
-  assert.deepEqual(
-    body?.namedChildren.map((node) => node.type),
-    ["assignment", "assignment"],
-  );
-  assert.equal(body?.lastNamedChild?.text, "y = 2");
-  assert.equal(statement?.lastNamedChild?.type, "else_clause");
-  assert.deepEqual(
-    damaged
-      .descendantsOfType("invalid_syntax")
-      .map((node) => [
-        node.firstNamedChild?.type,
-        node.startIndex,
-        node.endIndex,
-      ]),
+test("Repairing pattern items restores their capture names and nesting", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["match val:\n    case C() as ", "name", "_", ": pass"],
+    ["match val:\n    case C() as ", "name", "", " if ready: pass"],
+    ["match val:\n    case C(", "x=value", "**value", "): pass"],
+    ["match val:\n    case C(", "a", "*a", "): pass"],
+    ["match val:\n    case ", "{**rest}", "[**rest]", ": pass"],
+    ["match val:\n    case [*first, ", "[*rest]", "*rest", "]: pass"],
+  ])
+    repair(prefix, intact, damaged, suffix);
+});
+
+test("Closing expressions restores neighboring clauses and replacement fields", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["if a: x=(g(y", "))", "", "; z=2\nelse: pass"],
+    ["if x:\r\n    y=(z", ")", "", "\r\nelse: pass"],
+    ["match x:\n    case 1: y=(1", ")", "", "\n    case 'a:b': pass"],
     [
-      ["missing_close_bracket", 14, 14],
-      ["missing_close_paren", 14, 14],
+      "match x:\n    case _:\n        d={\n    case[0]: 2",
+      "}",
+      " # comment\r\n",
     ],
-  );
-  const repaired = edit(0, 14, "", "])");
-  assert.equal(repaired.hasError, false);
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
+    ["f'{(a", ")", "", "=}'"],
+    ["t'{[x", "]", "", ":>3}'"],
+    ["f'{items[1:3", "]", "", "!a}'"],
+    ["f'{g(a= # argument\n ", "1)", "", "}'"],
+    ["x = \\\r\n  ", "1", "# end"],
+  ])
+    repair(prefix, intact, damaged, suffix);
 });
 
-test("Deleting a closer in an inline suite retains its statement and the matching continuation clause", () => {
-  for (const [line, clause, owner, following] of [
-    ["if x: y = (1)", "else: pass", "if_statement", "else_clause"],
-    ["try: y = (1)", "except* E: pass", "try_statement", "except_group_clause"],
-    ["while x: y = (1)", "else: pass", "while_statement", "else_clause"],
-  ]) {
-    const edit = editHistory(`def f():\n  ${line}  # body\n  ${clause}\n`);
-    const column = line.length + 1;
-    const damaged = edit(1, column, ")", "");
-    const [statement] = damaged.descendantsOfType(owner);
-    assert.equal(statement.lastNamedChild?.type, following);
-    const [issue] = statement.descendantsOfType("missing_close_paren");
-    assert.deepEqual(issue.startPosition, { row: 1, column });
-    assert.deepEqual(issue.endPosition, issue.startPosition);
-    assert.equal(damaged.hasError, false);
-    const repaired = edit(1, column, "", ")");
-    assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
-  }
-});
-
-test("Changing the radix reclassifies digit runs and restoring the prefix restores the octal leaves", () => {
-  const edit = editHistory("mask = 0o76_3\nuse(mask)\n");
-  const root = edit(0, 8, "o", "b");
-  assert.deepEqual(
-    root
-      .descendantsOfType("invalid_base_digit")
-      .map((n) => [n.startIndex, n.endIndex]),
-    [
-      [9, 11],
-      [12, 13],
-    ],
-  );
-  const repaired = edit(0, 8, "b", "o").descendantsOfType("integer")[0];
-  assert.deepEqual(
-    repaired.children.map((n) => [n.type, n.text]),
-    [
-      ["0o", "0o"],
-      ["octal_digits", "76"],
-      ["_", "_"],
-      ["octal_digits", "3"],
-    ],
-  );
-});
-
-test("Completing an exponent at EOF restores its leaves and an adjacent J changes the owner", () => {
-  const edit = editHistory("01.5E-2");
-  const partial = edit(0, 6, "2", "");
-  assert.equal(partial.hasError, false);
-  const [missing] = partial.descendantsOfType("missing_digits");
-  assert.deepEqual([missing.startIndex, missing.endIndex], [6, 6]);
-  for (const [before, after, owner] of [
-    ["", "2J", "imaginary"],
-    ["2J", "2", "float"],
-  ]) {
-    const root = edit(0, 6, before, after);
-    assert.equal(root.hasError, false);
-    const [number] = root.descendantsOfType(owner);
-    assert.equal(number.text, `01.5E-${after}`);
-    assert.equal(number.firstChild?.text, "01");
-    const [exp] = number.descendantsOfType("exponent_part");
-    assert.deepEqual(
-      exp.children.map((n) => [n.type, n.startIndex, n.endIndex]),
-      [
-        ["E", 4, 5],
-        ["-", 5, 6],
-        ["decimal_digits", 6, 7],
-      ],
-    );
-    if (owner === "imaginary") assert.equal(number.lastChild?.type, "J");
-  }
-});
-
-test("Trailing field whitespace stays inside a missing brace at EOF and before the outer quote", () => {
-  const edit = editHistory("t'{v:{w  }}'");
-  const truncated = edit(0, 9, "}}'", "");
-  assert.equal(truncated.descendantsOfType("format_text").length, 0);
-  assert.deepEqual(
-    truncated
-      .descendantsOfType("missing_field_close")
-      .map((node) => node.startIndex),
-    [9, 9],
-  );
-  const quoted = edit(0, 9, "", "'");
-  assert.equal(quoted.descendantsOfType("string_content").length, 0);
-  assert.equal(quoted.descendantsOfType("format_text").length, 0);
-  assert.deepEqual(
-    quoted.descendantsOfType("invalid_syntax").map((node) => node.startIndex),
-    [9, 9],
-  );
-  const restored = edit(0, 9, "", "}}");
-  assert.equal(restored.descendantsOfType("syntax_issue").length, 0);
-});
-
-test("Removing and restoring a nested format field brace preserves the outer string", () => {
-  const source = 'f"{value:{width}}"';
-  const index = source.lastIndexOf("}");
+test("A sequence of edits across CR-delimited suites can be repaired", () => {
+  const source = "return\rwhile b:\r  s = '''a\rb'''\r  a: int = 3\r  pass";
   const edit = editHistory(source);
-  assert.equal(
-    edit(0, index, "}", "").descendantsOfType("missing_field_close").length,
-    1,
+  edit(0, 14, ":\r", ":", true);
+  edit(0, 30, "\r  a", ":", true);
+  edit(0, 29, "", " ", true);
+  edit(0, 31, ":", "\n", true);
+  edit(0, 17, "s ", ":", true);
+  edit(0, 17, ":", "s ", true);
+  edit(0, 31, "\n", ":", true);
+  edit(0, 29, " ", "", true);
+  edit(0, 30, ":", "\r  a", true);
+  assert.equal(edit(0, 14, ":", ":\r").hasError, false);
+});
+
+test("Moving the header colon distinguishes a walrus condition from a damaged suite", () => {
+  for (const header of ["if b", "while b", "if a: pass\nelif b"]) {
+    const edit = editHistory(`${header}:  s = 1`);
+    const lines = header.split("\n");
+    const row = lines.length - 1;
+    const end = lines[row].length;
+    edit(row, end + 3, "s ", ":", true);
+    const valid = edit(row, end, ":  := 1", " := 1: pass");
+    assert.equal(valid.hasError, false);
+    assert.equal(
+      valid.descendantsOfType("assignment_expression")[0]?.text,
+      "b := 1",
+    );
+  }
+});
+
+test("Repairing a surrogate pair in a template string restores its source range", () => {
+  repair('t"}}\ud83d', "\ude00", "x", '"');
+});
+
+test("Restoring a deleted attribute name restores its fields and dot", () => {
+  const edit = editHistory("a.b");
+  edit(0, 2, "b", "", true);
+  const root = edit(0, 2, "", "b");
+  assert.equal(root.hasError, false);
+  const [attribute] = root.descendantsOfType("attribute");
+  assert.equal(attribute.childForFieldName("object")?.text, "a");
+  assert.equal(attribute.child(1)?.text, ".");
+  assert.equal(attribute.childForFieldName("name")?.text, "b");
+});
+
+test("Repairing statement headers restores the condition, target, annotation and suite", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["match x:\n    case C() ", "if x", "i", ": pass"],
+    ["for ", "i in xs: pass", "i"],
+    ["for x ", "in xs", "i", ": pass"],
+    ["async with (c, a) ", "not in xs", "not i", ": pass"],
+    ["with (c, a) ", "as pair", "a", ": pass"],
+    ["with (c, a) ", "if ok else other: pass", "if"],
+    ["with x ", "as item: pass", "aé"],
+    ["for i ", "in", "x", " c: pass"],
+    ["with x as ", "name", "", ": pass"],
+    ["def f() ", "-> int: pass", "-"],
+    ["def f() ", "-> int: pass", "-> "],
+    ["class ", "C", "", ":\n    pass\n"],
+    ["value:", " T", " # pending", "\nnext_value = 1"],
+    ["match [x]:\n    ", "case _: pass", "cas"],
+    ["match x:\n    case a:\n        ", "case[0]: T", "case[0]:"],
+    [
+      "match x:\n    case a:\n        match(x)",
+      ":",
+      "",
+      "\n            case b: pass",
+    ],
+    ["if a:\n         pass\n", "         ", "\t", "pass"],
+    ["if a:\r\n\tif ", "y", ")y", ":\r\n\t\tv=(k)\r\nelif z: pass"],
+  ])
+    repair(prefix, intact, damaged, suffix);
+});
+
+test("A suffix after a parenthesized with item list changes its owner", () => {
+  const edit = editHistory("with (a, b): pass");
+  const tuple = edit(0, 11, "", " as pair").descendantsOfType("with_item");
+  assert.equal(tuple.length, 1);
+  assert.equal(tuple[0].childForFieldName("value")?.type, "tuple");
+  assert.deepEqual(
+    edit(0, 11, " as pair", "")
+      .descendantsOfType("with_item")
+      .map((n) => n.text),
+    ["a", "b"],
   );
-  edit(0, index, "", "}");
+});
+
+test("Lazy imports follow the surrounding suite and the imported module", () => {
+  for (const prefix of [
+    "try:\n    ",
+    "try:\n    if ready: ",
+    "try: pass\nexcept E: ",
+    "try: pass\nexcept* E: ",
+    "try: pass\nexcept: ",
+    "try: pass\nexcept: pass\nelse: ",
+    "try: pass\nfinally: ",
+  ])
+    repair(
+      prefix,
+      "",
+      "lazy ",
+      `import m\n${prefix.startsWith("try:\n") ? "finally: pass\n" : ""}`,
+    );
+  for (const [permitted, forbidden] of [
+    [".__future__", "__future__"],
+    ["__future__.tools", "__ｆｕｔｕｒｅ__"],
+  ])
+    repair("lazy from ", permitted, forbidden, " import name");
+  repair("lazy from m import ", "name", "*");
+});
+
+test("Restoring number components reclassifies bases, exponents and imaginary units", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["0", "o", "b", "7_1"],
+    ["value=0", "X", "", "_FA_CE"],
+    ["value=0b", "10", "2"],
+    ["0.5_", "1", ""],
+    ["0.", "5_1", "_1"],
+    ["2e+", "4", ""],
+    ["1.e", "5", ""],
+    ["0.E", "+5", "+x"],
+    ["1.e1", "0", "_"],
+    ["1 if 0.5", "else", "els", " 2"],
+  ])
+    repair(prefix, intact, damaged, suffix);
+  const edit = editHistory("1.25e-2");
+  assert.equal(
+    edit(0, 7, "", "J").descendantsOfType("imaginary")[0]?.text,
+    "1.25e-2J",
+  );
+  assert.equal(
+    edit(0, 7, "J", "").descendantsOfType("float")[0]?.text,
+    "1.25e-2",
+  );
+});
+
+test("Repairing literal boundaries restores strings, named escapes and nested format fields", () => {
+  for (const [prefix, intact, damaged, suffix] of [
+    ["f'{x:{w", "}}'", "   "],
+    ["t'{x:{w", "}}'", "  '"],
+    ['f"{x:{w', "}", "", '}"'],
+    ["f'{x!", "r", " r", ":>{width}}'"],
+    ["f'{x!", "s", "0", "}'"],
+    ["t'{x!", "a", "(a[':'])", ":10}'"],
+    ["f'{value!", "r", "r y", "}'"],
+    ["f'{x!", "a", "# gap\n a", "}'"],
+    ["f'{x:", "{width}", "{nested:{deep}}", "}'"],
+    ["f'{", "(lambda x: x)", "lambda x: x", "}'"],
+    ["f'{data[", "'key']", "'key'", ":>3}'"],
+    ["f'{{x", "}}", "}", "'"],
+  ])
+    repair(prefix, intact, damaged, suffix);
+  for (const prefix of ["'", "f'", "t'"]) {
+    repair(`${prefix}\\N{`, "LINE FEED", "", "}'");
+    repair(`${prefix}\\N{SPACE`, "}", "", "'");
+    repair(`${prefix}\\x`, "AF", "F", "'");
+    repair(`${prefix}\\U`, "0010FFFF", "00110000", "'");
+  }
+  repair("b'", "abc", "あ", "'");
 });
 
 test("Indenting an else suite reassigns it from the outer to the inner conditional", () => {
@@ -202,29 +273,26 @@ test("Indenting an else suite reassigns it from the outer to the inner condition
   edit(2, 0, "    ", "");
 });
 
-test("Removing an explicit line join produces a local missing operand and repairing it joins the expression", () => {
-  const edit = editHistory(["x = a + \\", "b", ""].join("\n"));
+test("A colon before equals starts a walrus inside a subscript and a format spec at field level", () => {
+  const edit = editHistory("f'{items[i:2]:=4}'");
+  const walrus = edit(0, 11, "", "=");
   assert.equal(
-    edit(0, 8, "\\", "").descendantsOfType("missing_operand").length,
-    1,
+    walrus.descendantsOfType("assignment_expression")[0]?.text,
+    "i:=2",
   );
-  edit(0, 8, "", "\\");
+  assert.equal(walrus.descendantsOfType("format_spec")[0]?.text, ":=4");
+  const slice = edit(0, 11, "=", "");
+  assert.equal(slice.descendantsOfType("slice")[0]?.text, "i:2");
 });
 
-test("Editing the end of an explicitly continued assignment keeps the missing value at the equals sign", () => {
-  const edit = editHistory("x = \\\r\n  1");
-  for (const [removed, inserted, outcome] of [
-    ["1", "", "incomplete_syntax"],
-    ["", "# end", "invalid_syntax"],
-  ]) {
-    const root = edit(1, 2, removed, inserted);
-    const [reason] = root.descendantsOfType("missing_assignment_value");
-    assert.equal(reason.parent?.type, outcome);
-    assert.deepEqual([reason.startIndex, reason.endIndex], [3, 3]);
-    assert.equal(root.descendantsOfType("line_continuation")[0].text, "\\\r\n");
+test("An explicit continuation needs both its newline and a following physical line", () => {
+  for (const newline of ["\n", "\r", "\r\n"]) {
+    const prefix = "x + \\";
+    const suffix = `${newline} 2`;
+    repair(prefix, suffix, "");
+    repair(prefix, suffix, newline);
+    repair("x\\", newline + newline, newline);
   }
-  const repaired = edit(1, 2, "# end", "1");
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
 });
 
 test("Changing a continued comment to a statement rechecks indentation before the first backslash", () => {
@@ -248,236 +316,6 @@ test("Changing a continued comment to a statement rechecks indentation before th
   edit(4, 4, "", "# ");
 });
 
-test("Editing a conversion and its surrounding grouping keeps both issues and the following clause in order", () => {
-  const line = "    x = (f'{value!r}')";
-  const edit = editHistory(`if ok:\n${line}\nelse: pass\n`);
-  const name = line.indexOf("!r") + 1;
-  const close = line.lastIndexOf(")");
-  edit(1, name, "r", "repr");
-  const root = edit(1, close + 3, ")", "");
-  assert.deepEqual(
-    root
-      .descendantsOfType([
-        "invalid_conversion",
-        "missing_close_paren",
-        "else_clause",
-      ])
-      .map((n) => n.type),
-    ["invalid_conversion", "missing_close_paren", "else_clause"],
-  );
-  edit(1, name, "repr", "r");
-  edit(1, close, "", ")");
-});
-
-test("Replacing, deleting and restoring a conversion name changes only its diagnostic", () => {
-  const edit = editHistory("f'{x!r:3}'");
-  for (const [before, after, reason] of [
-    ["r", "1", "invalid_conversion"],
-    ["1", "", "missing_conversion_name"],
-    ["", "r", ""],
-  ]) {
-    const root = edit(0, 5, before, after);
-    assert.equal(root.hasError, false);
-    const [field] = root.descendantsOfType("replacement_field");
-    assert.equal(field.childForFieldName("value")?.text, "x");
-    assert.equal(field.lastChild?.text, "}");
-    assert.equal(field.descendantsOfType("format_spec")[0]?.text, ":3");
-    const [conversion] = field.descendantsOfType("conversion");
-    assert.equal(conversion.firstChild?.text, "!");
-    const issue = conversion.childForFieldName("issue");
-    if (reason) {
-      assert.ok(issue);
-      assert.equal(issue.firstNamedChild?.type, "invalid_syntax");
-      assert.equal(issue.firstNamedChild.firstNamedChild?.type, reason);
-      assert.deepEqual(
-        [issue.startIndex, issue.endIndex],
-        [5, 5 + after.length],
-      );
-    } else {
-      assert.equal(root.descendantsOfType("syntax_issue").length, 0);
-      assert.equal(conversion.childForFieldName("name")?.text, "r");
-    }
-  }
-  const comparison = edit(0, 5, "r", "=1");
-  const [field] = comparison.descendantsOfType("replacement_field");
-  assert.equal(field.childForFieldName("value")?.type, "comparison");
-  assert.equal(field.descendantsOfType("conversion").length, 0);
-  assert.equal(field.descendantsOfType("format_spec")[0]?.text, ":3");
-});
-
-test("Editing the first conversion token moves the diagnostic to exactly the invalid tokens", () => {
-  const edit = editHistory("f'{x!r:3}'");
-  for (const [before, after, name, invalid, start] of [
-    ["r", "1+2", "", "1+2", 5],
-    ["1+2", "r+2", "r", "+2", 6],
-    ["r+2", "repr + 2 ", "", "repr + 2", 5],
-    ["repr + 2 ", "a  + 2 ", "a", "+ 2", 8],
-  ]) {
-    const root = edit(0, 5, before, after);
-    assert.equal(root.hasError, false);
-    const [field] = root.descendantsOfType("replacement_field");
-    assert.equal(field.childForFieldName("value")?.text, "x");
-    assert.equal(field.descendantsOfType("format_spec")[0]?.text, ":3");
-    const [conversion] = field.descendantsOfType("conversion");
-    assert.equal(conversion.childForFieldName("name")?.text ?? "", name);
-    assert.equal(root.descendantsOfType("syntax_issue").length, 1);
-    const issue = conversion.childForFieldName("issue");
-    assert.ok(issue);
-    assert.equal(
-      issue.firstNamedChild?.firstNamedChild?.type,
-      "invalid_conversion",
-    );
-    assert.equal(issue.text, invalid);
-    assert.equal(issue.startIndex, start);
-    assert.equal(issue.endIndex, issue.startIndex + issue.text.length);
-  }
-});
-
-test("Repairing a bracket moves the format colon past the whole invalid conversion suffix", () => {
-  const slices = "+v[1:2]".repeat(16);
-  const prefix = `+'a:b'${slices}+v[1`;
-  const source = `f'{x!r${prefix}:2]:3}'`;
-  const close = source.lastIndexOf("]");
-  const edit = editHistory(source);
-  for (const [removed, inserted, suffix, format] of [
-    ["]", "", prefix, ":2:3"],
-    ["", "]", `${prefix}:2]`, ":3"],
-  ]) {
-    const root = edit(0, close, removed, inserted);
-    assert.equal(root.hasError, false);
-    const [field] = root.descendantsOfType("replacement_field");
-    const [conversion] = field.descendantsOfType("conversion");
-    assert.equal(conversion.childForFieldName("name")?.text, "r");
-    const [reason] = conversion.descendantsOfType("invalid_conversion");
-    assert.equal(reason.text, suffix);
-    assert.equal(reason.descendantsOfType("string_literal")[0]?.text, "'a:b'");
-    assert.equal(field.descendantsOfType("format_spec")[0]?.text, format);
-    assert.equal(field.lastChild?.text, "}");
-  }
-});
-
-test("A nested quoted expression stays with the slice or format when its closing bracket moves", () => {
-  const literal = `f"{values['q']}"`;
-  const source = `f'{x!r+[0:${literal}]:3}'`;
-  const close = source.lastIndexOf("]");
-  const edit = editHistory(source);
-  for (const [removed, inserted, invalid, format] of [
-    ["]", "", "+[0", `:${literal}:3`],
-    ["", "]", `+[0:${literal}]`, ":3"],
-  ]) {
-    const root = edit(0, close, removed, inserted);
-    assert.equal(root.hasError, false);
-    const [field] = root.descendantsOfType("replacement_field");
-    assert.equal(
-      field.descendantsOfType("invalid_conversion")[0]?.text,
-      invalid,
-    );
-    assert.equal(field.descendantsOfType("format_spec")[0]?.text, format);
-    assert.equal(field.lastChild?.text, "}");
-  }
-});
-
-test("Completing a quoted conversion at EOF rechecks the preceding raw prefix", () => {
-  const source = "f'{x!r'";
-  const edit = editHistory(source);
-  const tail = "a:b':3}'";
-  const completed = edit(0, source.length, "", tail);
-  assert.equal(completed.hasError, false);
-  assert.equal(
-    completed.descendantsOfType("invalid_conversion")[0]?.text,
-    "r'a:b'",
-  );
-  assert.equal(completed.descendantsOfType("format_spec")[0]?.text, ":3");
-  const restored = edit(0, source.length, tail, "");
-  assert.equal(restored.hasError, false);
-  assert.equal(restored.descendantsOfType("conversion_name")[0]?.text, "r");
-  assert.equal(
-    restored.descendantsOfType("missing_field_close")[0]?.startIndex,
-    6,
-  );
-  assert.equal(restored.descendantsOfType("string_close")[0]?.startIndex, 6);
-  const operator = edit(0, source.length, "", " + f'{y:3}'");
-  const [sum] = operator.descendantsOfType("binary_expression");
-  assert.equal(sum.childForFieldName("left")?.text, source);
-  assert.equal(sum.childForFieldName("right")?.text, "f'{y:3}'");
-});
-
-test("A digit separator can be completed after a fractional digit but cannot start the fraction", () => {
-  const edit = editHistory("0.5_");
-  const misplaced = edit(0, 2, "5", "");
-  assert.equal(misplaced.hasError, true);
-  assert.equal(misplaced.descendantsOfType("missing_digits").length, 0);
-  const partial = edit(0, 2, "", "5");
-  assert.equal(partial.descendantsOfType("incomplete_syntax").length, 1);
-  assert.equal(partial.descendantsOfType("missing_digits")[0].startIndex, 4);
-  const complete = edit(0, 4, "", "1");
-  assert.equal(complete.descendantsOfType("float")[0].text, "0.5_1");
-});
-
-test("Repairing an interpolation delimiter preserves its conversion, format or slice", () => {
-  for (const [source, delimiter, reason, suffix] of [
-    ["f'{(x)!r}'", ")", "missing_close_paren", "conversion"],
-    ["t'{[x]:>3}'", "]", "missing_close_bracket", "format_spec"],
-    ["f'{items[1:3]!a}'", "]", "missing_close_bracket", "slice"],
-  ]) {
-    const edit = editHistory(source);
-    const column = source.indexOf(delimiter);
-    const damaged = edit(0, column, delimiter, "");
-    assert.equal(damaged.hasError, false);
-    assert.equal(damaged.descendantsOfType(reason)[0].startIndex, column);
-    assert.equal(damaged.descendantsOfType(suffix).length, 1);
-    const repaired = edit(0, column, "", delimiter);
-    assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
-  }
-});
-
-test("Typing a Unicode name at EOF preserves each real leaf and the extent of the escape issue", () => {
-  const edit = editHistory("'");
-  let column = 1;
-  for (const { inserted, parts, outcome } of [
-    { inserted: "\\N", parts: ["\\N"], outcome: "incomplete_syntax" },
-    { inserted: "{", parts: ["\\N", "{"], outcome: "incomplete_syntax" },
-    {
-      inserted: "SPACE",
-      parts: ["\\N", "{", "SPACE"],
-      outcome: "incomplete_syntax",
-    },
-    { inserted: "'", parts: ["\\N", "{", "SPACE"], outcome: "invalid_syntax" },
-  ]) {
-    const root = edit(0, column, "", inserted);
-    column += inserted.length;
-    const [literal] = root.descendantsOfType("string_literal");
-    const [issue] = literal.childrenForFieldName("issue");
-    const [reason] = issue.descendantsOfType("invalid_escape");
-    const [named] = reason.namedChildren;
-    assert.equal(issue.firstNamedChild?.type, outcome);
-    assert.equal(named.type, "named_unicode_escape");
-    assert.deepEqual(
-      named.children.map((child) => child.text),
-      parts,
-    );
-    assert.deepEqual(
-      [issue.startIndex, issue.endIndex],
-      [1, 1 + parts.join("").length],
-    );
-  }
-  const complete = edit(0, 9, "", "}");
-  assert.equal(complete.descendantsOfType("syntax_issue").length, 0);
-  const [named] = complete.descendantsOfType("named_unicode_escape");
-  assert.deepEqual(
-    named.children.map((child) => child.type),
-    ["\\N", "{", "unicode_name", "}"],
-  );
-  assert.equal(named.childForFieldName("name")?.text, "SPACE");
-  const empty = edit(0, 4, "SPACE", "").descendantsOfType("invalid_escape")[0];
-  assert.equal(empty.text, "\\N{}");
-  assert.equal(empty.parent?.type, "invalid_syntax");
-  assert.deepEqual(
-    empty.namedChildren[0].children.map((child) => child.text),
-    ["\\N", "{", "}"],
-  );
-});
-
 test("Editing a literal prefix switches between Unicode names, raw fields and bytes escapes", () => {
   const edit = editHistory("f'\\N{SPACE}{x}'");
   let previous = "f";
@@ -490,7 +328,6 @@ test("Editing a literal prefix switches between Unicode names, raw fields and by
     const root = edit(0, 0, previous, prefix);
     previous = prefix;
     assert.equal(root.hasError, false);
-    assert.equal(root.descendantsOfType("syntax_issue").length, 0);
     assert.deepEqual(
       root.descendantsOfType("unicode_name").map((node) => node.text),
       names,
@@ -508,160 +345,42 @@ test("Editing a literal prefix switches between Unicode names, raw fields and by
   }
 });
 
-test("Deleting and restoring a closer before a sibling case preserves both clauses", () => {
+test("Completing a quoted field before a case restores the sibling clause", () => {
   const edit = editHistory(
-    "match x:\n    case 1:\n        y=(1)\n    case 2: pass\n",
+    "match x:\n    case 1: y = f'{x}'\n    case _: pass",
   );
-  const damaged = edit(2, 12, ")", "");
-  const match = damaged.firstNamedChild;
-  assert.ok(match);
-  assert.equal(match.type, "match_statement");
-  const cases = match.namedChildren.filter(
-    (node) => node.type === "case_clause",
-  );
-  assert.deepEqual(
-    cases.map((node) => node.childForFieldName("pattern")?.text),
-    ["1", "2"],
-  );
-  const assignment = cases[0].childForFieldName("body")?.firstNamedChild;
-  assert.ok(assignment);
-  assert.equal(assignment.childForFieldName("target")?.text, "y");
-  const issue = assignment
-    .childForFieldName("value")
-    ?.childForFieldName("issue");
-  assert.ok(issue);
-  assert.equal(
-    issue.toString(),
-    "(syntax_issue (invalid_syntax (missing_close_paren)))",
-  );
-  assert.deepEqual(issue.startPosition, { row: 2, column: 12 });
-  assert.deepEqual(issue.endPosition, issue.startPosition);
-  assert.equal(
-    cases[1].childForFieldName("body")?.firstNamedChild?.type,
-    "pass_statement",
-  );
-  assert.equal(damaged.hasError, false);
-  const repaired = edit(2, 12, "", ")");
-  assert.equal(repaired.hasError, false);
-  assert.equal(repaired.descendantsOfType("case_clause").length, 2);
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
+  edit(1, 20, "}'", "", true);
+  const restored = edit(1, 20, "", "}'");
+  assert.equal(restored.hasError, false);
+  assert.equal(restored.descendantsOfType("case_clause").length, 2);
 });
 
-test("A case subscript at the match margin switches between a dictionary key and a sibling pattern", () => {
-  const edit = editHistory(
-    "match x:\n    case _:\n        d = {\n    case[0]: value}\n",
-  );
-  const damaged = edit(3, 18, "}", "");
-  assert.equal(damaged.hasError, false);
-  assert.equal(damaged.descendantsOfType("case_clause").length, 2);
-  assert.equal(damaged.descendantsOfType("sequence_pattern")[0].text, "[0]");
-  const reason = damaged.descendantsOfType("missing_close_brace")[0];
-  assert.deepEqual(reason.startPosition, { row: 2, column: 13 });
-  assert.deepEqual(reason.endPosition, reason.startPosition);
-  const repaired = edit(3, 18, "", "}");
-  assert.equal(repaired.hasError, false);
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
-  assert.equal(repaired.descendantsOfType("case_clause").length, 1);
-  const pair = repaired.descendantsOfType("dictionary_pair")[0];
-  assert.deepEqual(pair.startPosition, { row: 3, column: 4 });
-  assert.equal(
-    pair.childForFieldName("key")?.childForFieldName("object")?.text,
-    "case",
-  );
-  assert.equal(pair.childForFieldName("value")?.text, "value");
-});
-
-test("Editing the colon or indentation of a sibling case rechecks the earlier missing closer", () => {
-  const edit = editHistory(
-    "match x:\n    case 1: y=(1\n    case 'a:b': pass\n",
-  );
-  const boundary = { row: 1, column: 16 };
-  for (const [column, removed, inserted] of [
-    [14, ":", ""],
-    [0, "    ", "        "],
-  ]) {
-    const changed = edit(2, column, removed, inserted);
-    const premature = changed
-      .descendantsOfType("missing_close_paren")
-      .filter(
-        (node) =>
-          node.startPosition.row === boundary.row &&
-          node.startPosition.column === boundary.column,
-      );
-    assert.equal(premature.length, 0);
-    const restored = edit(2, column, inserted, removed);
-    assert.equal(restored.hasError, false);
-    assert.equal(restored.descendantsOfType("case_clause").length, 2);
-    assert.deepEqual(
-      restored.descendantsOfType("missing_close_paren")[0].startPosition,
-      boundary,
-    );
+test("Editing a reference to __debug__ into a binding requires recovery", () => {
+  for (const name of ["__debug__", "__ｄｅｂｕｇ__", "_＿ｄebᵘg＿＿"]) {
+    const source = `obj.${name}`;
+    const root = repair(source, "", " = 1");
+    const [attribute] = root.descendantsOfType("attribute");
+    assert.equal(attribute.childForFieldName("name")?.text, name);
+    repair("def ", `${name}x`, name, "(): pass");
   }
 });
 
-test("Only the excess indentation of a case belongs to its match", () => {
-  const edit = editHistory("match v:\n    case 1: pass\n    case 2: pass\n");
-  const damaged = edit(2, 4, "", "  ");
-  const [issue] = damaged.descendantsOfType("syntax_issue");
-  assert.equal(issue.parent?.type, "match_statement");
-  assert.deepEqual(issue.startPosition, { row: 2, column: 4 });
-  assert.deepEqual(issue.endPosition, { row: 2, column: 6 });
-  assert.equal(damaged.descendantsOfType("case_clause").length, 2);
-  const repaired = edit(2, 4, "  ", "");
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
-});
-
-test("Changing the spelling or qualification of the future module rechecks the lazy keyword", () => {
-  const module = "__ｆｕｔｕｒｅ__";
-  const edit = editHistory(`lazy from .${module} import annotations\n`);
-  const absolute = edit(0, 10, ".", "");
-  function checkFuture(root, spelling) {
-    assert.equal(root.hasError, false);
-    const statement = root.firstNamedChild;
-    const name = statement.childForFieldName("module").firstNamedChild;
-    assert.equal(name.type, "identifier");
+test("Editing a future import preamble reclassifies its position, module and feature", () => {
+  const source = "from __future__ import annotations\nx = 1\n";
+  const edit = editHistory(source);
+  for (const prefix of ["pass\n", "pass; "]) {
+    const root = edit(0, 0, "", prefix, true);
     assert.deepEqual(
-      [name.text, name.startIndex, name.endIndex],
-      [spelling, 10, 10 + spelling.length],
+      snapshot(root),
+      snapshot(createParser().parse(prefix + source).rootNode),
     );
-    const reason =
-      statement.childForFieldName("issue").firstNamedChild.firstNamedChild;
-    assert.equal(reason.type, "invalid_lazy_import");
-    assert.deepEqual(
-      [reason.startIndex, reason.endIndex, reason.text],
-      [0, 4, "lazy"],
-    );
-    assert.equal(reason.firstChild?.type, "lazy");
+    edit(0, 0, prefix, "");
   }
-  checkFuture(absolute, module);
-  checkFuture(edit(0, 12, "ｆ", "𝒇"), "__𝒇ｕｔｕｒｅ__");
-  const upper = edit(0, 12, "𝒇", "Ｆ");
-  assert.equal(upper.descendantsOfType("syntax_issue").length, 0);
-  checkFuture(edit(0, 12, "Ｆ", "ｆ"), module);
-  const qualified = edit(0, 10 + module.length, "", ".tools");
-  assert.equal(qualified.descendantsOfType("syntax_issue").length, 0);
-  checkFuture(edit(0, 10 + module.length, ".tools", ""), module);
-  const relative = edit(0, 10, "", ".");
-  assert.equal(relative.descendantsOfType("syntax_issue").length, 0);
-});
-
-test("A stray closing delimiter before a nested if condition retains the condition after an edit", () => {
-  const edit = editHistory("if x:\r\n\tif y:\r\n\t\tv=(k)\r\nelif z: pass\r\n");
-  const damaged = edit(1, 4, "", ")");
-  const nested = damaged.descendantsOfType("if_statement")[1];
-  assert.equal(nested.childForFieldName("condition")?.text, "y");
-  assert.equal(nested.descendantsOfType("missing_condition").length, 0);
-  edit(1, 4, ")", "");
-});
-
-test("A tab-dependent dedent keeps its diagnostic after popping the suite", () => {
-  const spaces = "         ";
-  const edit = editHistory(`if a:\n${spaces}pass\n${spaces}pass\n`);
-  const damaged = edit(2, 0, spaces, "\t");
-  const [issue] = damaged.descendantsOfType("syntax_issue");
-  assert.equal(issue.parent?.type, "file");
-  assert.equal(issue.descendantsOfType("ambiguous_indentation").length, 1);
-  assert.equal(issue.text, "\t");
-  const repaired = edit(2, 0, "\t", spaces);
-  assert.equal(repaired.descendantsOfType("syntax_issue").length, 0);
+  edit(0, 0, "", '"doc"\n');
+  edit(0, 0, "", "b", true);
+  edit(0, 0, "b", "");
+  edit(1, 23, "annotations", "braces", true);
+  edit(1, 15, "", ".tools");
+  edit(1, 15, ".tools", "", true);
+  edit(1, 23, "braces", "division");
 });

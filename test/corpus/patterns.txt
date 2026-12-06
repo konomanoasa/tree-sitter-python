@@ -1,30 +1,4 @@
 ==================
-A sequence pattern owns its captures and the case owns its guard
-==================
-match match:
-    case [head, *tail] if head: pass
-    case _: pass
----
-
-(file
-  (match_statement
-    subject: (identifier)
-    (case_clause
-      pattern: (sequence_pattern
-        (capture_pattern
-          (identifier))
-        (star_pattern
-          (capture_pattern
-            (identifier))))
-      guard: (identifier)
-      body: (suite
-        (pass_statement)))
-    (case_clause
-      pattern: (wildcard_pattern)
-      body: (suite
-        (pass_statement)))))
-
-==================
 A class pattern can bind its mapping argument as a whole
 ==================
 match x:
@@ -54,118 +28,6 @@ match x:
           (identifier)))
       body: (suite
         (pass_statement)))))
-==================
-Only repeated stars at the same sequence pattern level carry an issue
-==================
-match item:
-    case prefix, [*inner], *tail, *rest: pass
----
-
-(file
-  (match_statement
-    subject: (identifier)
-    (case_clause
-      pattern: (open_sequence_pattern
-        (capture_pattern
-          (identifier))
-        (sequence_pattern
-          (star_pattern
-            (capture_pattern
-              (identifier))))
-        (star_pattern
-          (capture_pattern
-            (identifier)))
-        issue: (syntax_issue
-          (invalid_syntax
-            (multiple_star_patterns
-              (star_pattern
-                (capture_pattern
-                  (identifier)))))))
-      body: (suite
-        (pass_statement)))))
-
-==================
-A missing match colon keeps the cases and a missing case block keeps the following statement
-==================
-match item
-    case _: pass
-match other:
-match(item)
----
-
-(file
-  (match_statement
-    subject: (identifier)
-    issue: (syntax_issue (invalid_syntax (missing_colon)))
-    (case_clause
-      pattern: (wildcard_pattern)
-      body: (suite (pass_statement))))
-  (match_statement
-    subject: (identifier)
-    issue: (syntax_issue (invalid_syntax (missing_suite))))
-  (expression_statement
-    (call
-      function: (identifier)
-      arguments: (argument_list (identifier)))))
-
-==================
-An overindented case belongs to the innermost match and an ordinary case subscript stays in its suite
-==================
-match outer:
-    case 1:
-        match inner:
-            case 2:
-                case[0]: T
-                case 3: pass
-    case _: pass
----
-
-(file
-  (match_statement
-    subject: (identifier)
-    (case_clause
-      pattern: (literal_pattern (integer (decimal_digits)))
-      body: (suite
-        (match_statement
-          subject: (identifier)
-          (case_clause
-            pattern: (literal_pattern (integer (decimal_digits)))
-            body: (suite
-              (annotated_assignment
-                target: (subscript object: (identifier) (integer (decimal_digits)))
-                annotation: (identifier))))
-          issue: (syntax_issue (invalid_syntax (unexpected_indentation)))
-          (case_clause
-            pattern: (literal_pattern (integer (decimal_digits)))
-            body: (suite (pass_statement))))))
-    (case_clause pattern: (wildcard_pattern) body: (suite (pass_statement)))))
-
-==================
-A continued dictionary key stays in the expression before a later case recovers the missing brace
-==================
-match x:
-    case 1: d = {
-    case[0]: value,
-    case [last] if ready: pass
----
-
-(file
-  (match_statement
-    subject: (identifier)
-    (case_clause
-      pattern: (literal_pattern (integer (decimal_digits)))
-      body: (suite
-        (assignment
-          target: (identifier)
-          value: (dictionary
-            (dictionary_pair
-              key: (subscript object: (identifier) (integer (decimal_digits)))
-              value: (identifier))
-            issue: (syntax_issue (invalid_syntax (missing_close_brace)))))))
-    (case_clause
-      pattern: (sequence_pattern (capture_pattern (identifier)))
-      guard: (identifier)
-      body: (suite (pass_statement)))))
 
 ==================
 A complex literal pattern owns its binary real part and the exponent of its imaginary part
@@ -179,6 +41,241 @@ match z:
     subject: (identifier)
     (case_clause
       pattern: (literal_pattern
-        (integer (binary_digits) (binary_digits))
-        (imaginary (decimal_digits) (exponent_part (decimal_digits))))
-      body: (suite (pass_statement)))))
+        (integer
+          (binary_digits)
+          (binary_digits))
+        (imaginary
+          (decimal_digits)
+          (exponent_part
+            (decimal_digits))))
+      body: (suite
+        (pass_statement)))))
+
+==================
+A nested match with a colon owns consecutive cases that can also be annotated assignments
+==================
+match outer:
+    case _:
+        match[x]:
+            case[1]: a
+            case[2]: b
+            case[3]: c
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (wildcard_pattern)
+      body: (suite
+        (match_statement
+          subject: (list
+            (identifier))
+          (case_clause
+            pattern: (sequence_pattern
+              (literal_pattern
+                (integer
+                  (decimal_digits))))
+            body: (suite
+              (expression_statement
+                (identifier))))
+          (case_clause
+            pattern: (sequence_pattern
+              (literal_pattern
+                (integer
+                  (decimal_digits))))
+            body: (suite
+              (expression_statement
+                (identifier))))
+          (case_clause
+            pattern: (sequence_pattern
+              (literal_pattern
+                (integer
+                  (decimal_digits))))
+            body: (suite
+              (expression_statement
+                (identifier)))))))))
+
+==================
+A class pattern rejects a double-star argument
+:error
+==================
+match x:
+    case C(**a): pass
+---
+
+
+
+==================
+An unfinished case guard is rejected at EOF
+:error
+==================
+match y:
+    case b(c,) i
+---
+
+
+
+==================
+A sequence pattern rejects a second star at the same nesting level
+:error
+==================
+match item:
+    case prefix, [*inner], *tail, *rest: pass
+---
+
+==================
+An irrefutable case must be the last case
+:error
+==================
+match item:
+    case (name):
+        pass
+    case 1:
+        pass
+---
+
+==================
+Only the last alternative of an OR pattern may be irrefutable
+:error
+==================
+match item:
+    case [0 | (_) | 1]: pass
+---
+
+==================
+A guarded capture may precede the case whose OR pattern ends in a capture
+==================
+match item:
+    case name if name: pass
+    case 0 | (name) as alias: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (capture_pattern
+        (identifier))
+      guard: (identifier)
+      body: (suite
+        (pass_statement)))
+    (case_clause
+      pattern: (as_pattern
+        pattern: (or_pattern
+          (literal_pattern
+            (integer
+              (decimal_digits)))
+          (group_pattern
+            (capture_pattern
+              (identifier))))
+        target: (capture_pattern
+          (identifier)))
+      body: (suite
+        (pass_statement)))))
+
+
+
+==================
+A match header requires a colon
+:error
+==================
+match item
+    case _: pass
+---
+
+==================
+A match header requires an indented case
+:error
+==================
+match other:
+match(item)
+---
+
+
+
+==================
+Excess indentation after a case header requires recovery
+:error
+==================
+match outer:
+    case 1:
+        match inner:
+            case 2:
+                case[0]: T
+                case 3: pass
+    case _: pass
+---
+
+
+
+==================
+An annotated assignment in a case suite requires its annotation
+:error
+==================
+match x:
+    case _:
+        case[0]:
+---
+
+
+
+==================
+A dictionary begun in a case suite requires its closing brace
+:error
+==================
+match x:
+    case 1: d = {
+    case[0]: value,
+    case [last] if ready: pass
+---
+
+
+
+==================
+A bare conversion before the next case requires recovery
+:error
+==================
+match x:
+    case _: y = f'{v!
+    case 2: pass
+---
+
+==================
+A list containing an unfinished formatted string requires recovery
+:error
+==================
+match x:
+    case 1:
+        y = [f'{a!r
+    case 2:
+        pass
+---
+
+
+
+==================
+A sequence pattern owns its captures and the case owns its guard
+==================
+match match:
+    case [head, *tail] if head: pass
+    case _: pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (sequence_pattern
+        (capture_pattern
+          (identifier))
+        (star_pattern
+          (capture_pattern
+            (identifier))))
+      guard: (identifier)
+      body: (suite
+        (pass_statement)))
+    (case_clause
+      pattern: (wildcard_pattern)
+      body: (suite
+        (pass_statement)))))

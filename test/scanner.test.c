@@ -31,15 +31,18 @@ static bool at_end(const TSLexer *lexer) {
 
 #include "../src/scanner.c"
 
-static bool
-scan(Scanner *scanner, const char *text, enum Token token, unsigned end) {
+static bool scan_with_symbols(
+  Scanner *scanner,
+  const char *text,
+  const bool *valid,
+  enum Token token,
+  unsigned end
+) {
   Input input = {
     .lexer =
       {.advance = step, .mark_end = mark, .eof = at_end, .lookahead = text[0]},
     .text = text
   };
-  bool valid[TOKEN_COUNT] = {[TOK_SPACE] = true};
-  valid[token] = true;
   bool scanned =
     tree_sitter_python_external_scanner_scan(scanner, &input.lexer, valid);
   if (scanned) {
@@ -47,6 +50,28 @@ scan(Scanner *scanner, const char *text, enum Token token, unsigned end) {
     assert(input.end == end);
   }
   return scanned;
+}
+
+static bool
+scan(Scanner *scanner, const char *text, enum Token token, unsigned end) {
+  bool valid[TOKEN_COUNT] = {[TOK_SPACE] = true};
+  valid[token] = true;
+  return scan_with_symbols(scanner, text, valid, token, end);
+}
+
+static void
+recovery_recognizes_existing_indent_levels_and_physical_newlines(void) {
+  Scanner scanner = {0};
+  bool all[TOKEN_COUNT];
+  for (unsigned i = 0; i < TOKEN_COUNT; ++i) all[i] = true;
+  assert(!scan_with_symbols(&scanner, "    pass", all, TOK_INDENT, 4));
+  assert(scan(&scanner, "    pass", TOK_INDENT, 4));
+  assert(scan_with_symbols(&scanner, "\r\n", all, TOK_NEWLINE, 2));
+  assert(scan_with_symbols(&scanner, "    x", all, TOK_LINE_START, 4));
+  assert(scan_with_symbols(&scanner, "\n", all, TOK_NEWLINE, 1));
+  assert(scan_with_symbols(&scanner, "y", all, TOK_DEDENT, 0));
+  assert(scan_with_symbols(&scanner, "y", all, TOK_LINE_START, 0));
+  assert(!scan_with_symbols(&scanner, "", all, TOK_NEWLINE, 0));
 }
 
 static void tab_indented_suite_restores_its_columns_and_dedent(void) {
@@ -119,23 +144,41 @@ static void mixed_indentation_compares_every_tab_width_after_restore(void) {
   assert(length == 11);
   Scanner restored = {0};
   tree_sitter_python_external_scanner_deserialize(&restored, state, length);
-  assert(scan(&restored, " \t \tpass", TOK_TAB_INDENT, 4));
-  assert(scan(&restored, "\n", TOK_NEWLINE, 1));
+  assert(!scan(&restored, " \t \tpass", TOK_LINE_START, 4));
   assert(scan(&restored, "\t  \tpass", TOK_LINE_START, 4));
 }
 
-static void radix_digit_runs_end_before_trivia(void) {
+static void radix_prefix_requires_a_complete_digit_run(void) {
   Scanner scanner = {0};
   assert(scan(&scanner, "0b10", TOK_LINE_START, 0));
-  assert(!scan(&scanner, "0b10 2", TOK_RADIX_PREFIX, 0));
-  assert(!scan(&scanner, "0o7\\\n9", TOK_RADIX_PREFIX, 0));
-  assert(scan(&scanner, "0X_FF_", TOK_PARTIAL_BASED_INTEGER, 6));
-  assert(!scan(&scanner, "0or x", TOK_PARTIAL_BASED_INTEGER, 0));
-  assert(scan(&scanner, "0ore", TOK_PARTIAL_BASED_INTEGER, 2));
-  assert(scan(&scanner, "0o7_98 # next", TOK_RADIX_PREFIX, 4));
-  assert(scan(&scanner, "98 # next", TOK_BAD_BASE_DIGITS, 2));
-  assert(scan(&scanner, " # next", TOK_RADIX_END, 0));
-  assert(scanner.radix == 0);
+  assert(scan(&scanner, "0b10 2", TOK_BASED_INTEGER_START, 0));
+  assert(scan(&scanner, "0o7\\\n9", TOK_BASED_INTEGER_START, 0));
+  assert(scan(&scanner, "0X_FF", TOK_BASED_INTEGER_START, 0));
+  assert(!scan(&scanner, "0X_FF_", TOK_BASED_INTEGER_START, 0));
+  assert(!scan(&scanner, "0or x", TOK_BASED_INTEGER_START, 0));
+  assert(!scan(&scanner, "0o7_98", TOK_BASED_INTEGER_START, 0));
+}
+
+static void grouped_delimiters_restore_at_the_depth_limit(void) {
+  Scanner scanner = {0};
+  assert(scan(&scanner, "(", TOK_LINE_START, 0));
+  for (unsigned depth = 0; depth < UINT16_MAX; ++depth)
+    assert(scan(&scanner, "(", TOK_OPEN_PAREN, 1));
+
+  char state[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned length =
+    tree_sitter_python_external_scanner_serialize(&scanner, state);
+  Scanner restored = {0};
+  tree_sitter_python_external_scanner_deserialize(&restored, state, length);
+  assert(!scan(&restored, "[", TOK_OPEN_BRACKET, 0));
+  assert(scan(&restored, ")", TOK_CLOSE_PAREN, 1));
+  assert(scan(&restored, "f'", TOK_FORMAT_PREFIX, 1));
+  assert(scan(&restored, "'", TOK_STRING_OPEN, 1));
+  assert(scan(&restored, "{", TOK_FIELD_OPEN, 1));
+  assert(!scan(&restored, "(", TOK_OPEN_PAREN, 0));
+  assert(scan(&restored, "}", TOK_FIELD_CLOSE, 1));
+  assert(scan(&restored, "'", TOK_STRING_CLOSE, 1));
+  assert(scan(&restored, "[", TOK_OPEN_BRACKET, 1));
 }
 
 static void literal_tokens_respect_the_requested_symbols(void) {
@@ -151,10 +194,12 @@ static void literal_tokens_respect_the_requested_symbols(void) {
 }
 
 int main(void) {
+  recovery_recognizes_existing_indent_levels_and_physical_newlines();
   tab_indented_suite_restores_its_columns_and_dedent();
   indentation_and_replacement_fields_share_the_serialized_limit();
   mixed_indentation_compares_every_tab_width_after_restore();
-  radix_digit_runs_end_before_trivia();
+  radix_prefix_requires_a_complete_digit_run();
+  grouped_delimiters_restore_at_the_depth_limit();
   literal_tokens_respect_the_requested_symbols();
   return 0;
 }

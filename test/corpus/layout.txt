@@ -47,88 +47,13 @@ if a:
       (assignment
         target: (identifier)
         value: (parenthesized_expression
-          (integer (decimal_digits))))
+          (integer
+            (decimal_digits))))
       (assignment
         target: (identifier)
         (line_continuation)
-        value: (integer (decimal_digits))))))
-
-==================
-A following else remains a clause when its preceding suite is missing
-==================
-if ready:
-else: pass
----
-
-(file
-  (if_statement
-    condition: (identifier)
-    issue: (syntax_issue
-      (invalid_syntax
-        (missing_suite)))
-    (else_clause
-      body: (suite
-        (pass_statement)))))
-
-==================
-A partial header at EOF can acquire a colon and a suite
-==================
-if ready
----
-
-(file
-  (if_statement
-    condition: (identifier)
-    issue: (syntax_issue
-      (incomplete_syntax
-        (missing_colon)))
-    issue: (syntax_issue
-      (incomplete_syntax
-        (missing_suite)))))
-
-==================
-Unmatched dedent keeps the following assignment outside the suite
-==================
-if ready:
-    pass
-  x = 1
----
-
-(file
-  (if_statement
-    condition: (identifier)
-    body: (suite
-      (pass_statement)))
-  issue: (syntax_issue
-    (invalid_syntax
-      (inconsistent_dedent)))
-  (assignment
-    target: (identifier)
-    value: (integer (decimal_digits))))
-
-==================
-A tab and eight spaces at the same visual column report the ambiguous line
-==================
-if ready:
-	pass
-        done = True
-end = False
----
-
-(file
-  (if_statement
-    condition: (identifier)
-    body: (suite
-      (pass_statement)
-      issue: (syntax_issue
-        (invalid_syntax
-          (ambiguous_indentation)))
-      (assignment
-        target: (identifier)
-        value: (boolean))))
-  (assignment
-    target: (identifier)
-    value: (boolean)))
+        value: (integer
+          (decimal_digits))))))
 
 ==================
 An explicitly joined comment-only line does not dedent its surrounding suite
@@ -184,7 +109,68 @@ finish()
       arguments: (argument_list))))
 
 ==================
-An unfinished addition inside a grouping keeps both missing parts and the joined else clause
+An if header requires a suite before else
+:error
+==================
+if ready:
+else: pass
+---
+
+
+
+==================
+A continuation backslash at EOF cannot close a tuple
+:error
+==================
+x = (1,\
+---
+
+
+
+==================
+A conditional header requires a colon and suite
+:error
+==================
+if ready
+---
+
+
+
+==================
+A dedent must return to an enclosing indentation level
+:error
+==================
+if ready:
+    pass
+  x = 1
+---
+
+
+
+==================
+Equivalent columns at only one tab width are ambiguous
+:error
+==================
+if ready:
+	pass
+        done = True
+end = False
+---
+
+
+
+==================
+Columns equal only at tab width two are ambiguous even when widths one and eight agree
+:error
+==================
+if x:
+  	if y:
+ 	  pass
+---
+
+==================
+An unfinished addition in a grouping cannot be completed by else
+:error
 ==================
 if ok:
     value = (left +
@@ -192,82 +178,57 @@ else \
 : pass
 ---
 
-(file
-  (if_statement
-    condition: (identifier)
-    body: (suite
-      (assignment
-        target: (identifier)
-        value: (parenthesized_expression
-          (binary_expression
-            left: (identifier)
-            issue: (syntax_issue
-              (invalid_syntax
-                (missing_operand))))
-          issue: (syntax_issue
-            (invalid_syntax
-              (missing_close_paren))))))
-    (else_clause
-      (line_continuation)
-      body: (suite
-        (pass_statement)))))
+
 
 ==================
-Nested suites recover unclosed expressions at the matching elif, except-star and finally clauses
+An elif cannot close a grouping in the preceding suite
+:error
+==================
+if a:
+    x = (v
+elif b: pass
+---
+
+==================
+An exception handler cannot close a list in the try suite
+:error
 ==================
 try:
-    if a:
-        x = (v
+    if a: pass
     elif b:
         x = [w
+except* E: pass
+---
+
+==================
+A finally clause cannot close a grouping in an exception handler
+:error
+==================
+try: pass
 except* E:
     x = (n
 finally: pass
 ---
 
-(file
-  (try_statement
-    body: (suite
-      (if_statement
-        condition: (identifier)
-        body: (suite
-          (assignment
-            target: (identifier)
-            value: (parenthesized_expression
-              (identifier)
-              issue: (syntax_issue (invalid_syntax (missing_close_paren))))))
-        (elif_clause
-          condition: (identifier)
-          body: (suite
-            (assignment
-              target: (identifier)
-              value: (list
-                (identifier)
-                issue: (syntax_issue (invalid_syntax (missing_close_bracket)))))))))
-    (except_group_clause
-      type: (identifier)
-      body: (suite
-        (assignment
-          target: (identifier)
-          value: (parenthesized_expression
-            (identifier)
-            issue: (syntax_issue (invalid_syntax (missing_close_paren)))))))
-    (finally_clause body: (suite (pass_statement)))))
+
 
 ==================
-Nine spaces after a tab-indented header change the block relationship at wider tab stops
+An unfinished string and replacement field before else require recovery
+:error
+==================
+if ok:
+    value = (f'{left
+else:
+    pass
+---
+
+
+
+==================
+Tab width must give a consistent order for a nested suite
+:error
 ==================
 if outer:
 	if inner:
          pass
 ---
-
-(file
-  (if_statement
-    condition: (identifier)
-    body: (suite
-      (if_statement
-        condition: (identifier)
-        body: (suite
-          issue: (syntax_issue (invalid_syntax (ambiguous_indentation)))
-          (pass_statement))))))

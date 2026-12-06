@@ -7,11 +7,14 @@
 
 [
   (string_prefix)
-  (string_open)
   (string_content)
-  (string_close)
   (format_text)
 ] @string
+
+[
+  (string_open)
+  (string_close)
+] @punctuation.delimiter
 
 [
   (escape_sequence)
@@ -154,8 +157,68 @@
   ";"
 ] @punctuation.delimiter
 
+(from_import_statement
+  "*" @character.special)
+
+(except_group_clause
+  "*" @keyword.exception)
+
 (relative_module
   "..." @punctuation.delimiter)
+
+[
+  (parameters
+    [
+      "*"
+      "/"
+    ] @punctuation.delimiter)
+  (lambda_parameters
+    [
+      "*"
+      "/"
+    ] @punctuation.delimiter)
+  (default_parameter
+    "=" @punctuation.delimiter)
+  (type_parameter
+    "=" @punctuation.delimiter)
+  (keyword_pattern
+    "=" @punctuation.delimiter)
+  (keyword_argument
+    "=" @punctuation.delimiter)
+]
+
+[
+  (variadic_parameter
+    "*" @punctuation.special)
+  (variadic_keyword_parameter
+    "**" @punctuation.special)
+  (type_parameter
+    [
+      "*"
+      "**"
+    ] @punctuation.special)
+  (starred_expression
+    "*" @punctuation.special)
+  (starred_target
+    "*" @punctuation.special)
+  (dictionary_unpacking
+    "**" @punctuation.special)
+  (star_pattern
+    "*" @punctuation.special)
+  (rest_pattern
+    "**" @punctuation.special)
+  (starred_argument
+    "*" @punctuation.special)
+  (mapping_argument
+    "**" @punctuation.special)
+]
+
+[
+  (for_statement
+    "in" @keyword.repeat)
+  (for_clause
+    "in" @keyword.repeat)
+]
 
 (integer
   [
@@ -163,7 +226,6 @@
     (octal_digits)
     (decimal_digits)
     (hex_digits)
-    (number_fragment)
     "0b"
     "0B"
     "0o"
@@ -176,7 +238,6 @@
 (float
   [
     (decimal_digits)
-    (number_fragment)
     "."
     "_"
   ] @number.float)

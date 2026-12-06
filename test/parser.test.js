@@ -1,0 +1,325 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createParser } from "./support/parser.js";
+
+test("A terminal backslash inside comment or string text stays in that token with or without a newline", () => {
+  const parser = createParser();
+  for (const prefix of [
+    "# text",
+    '"text',
+    'r"text',
+    'b"text',
+    'f"text',
+    't"{x:',
+  ]) {
+    for (const ending of ["\\", "\\\n"]) {
+      const root = parser.parse(prefix + ending).rootNode;
+      assert.equal(root.descendantsOfType("line_continuation").length, 0);
+    }
+  }
+});
+
+test("An unfinished continuation after a string or in a field requires recovery", () => {
+  const parser = createParser();
+  for (const source of ["'a'\\", 'f"{x\\'])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+});
+
+test("A backslash followed by a space, a name or a NUL cannot start a line continuation", () => {
+  const parser = createParser();
+  for (const source of ["x\\ ", "x\\y", "x\\\0"]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, true);
+    assert.equal(root.descendantsOfType("line_continuation").length, 0);
+  }
+});
+
+test("Fullwidth spellings of keywords retain their source text as identifiers", () => {
+  const root = createParser().parse(
+    "None\nＮｏｎｅ\nｉｆ = 1\nＮｏｎｅ = 1\nＴｒｕｅ = 1\nＦａｌｓｅ = 1",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const [constant, name, ...assignments] = root.namedChildren;
+  const targets = assignments.map((assignment) => {
+    assert.equal(assignment.type, "assignment");
+    return assignment.childForFieldName("target");
+  });
+  assert.deepEqual(
+    [constant.firstNamedChild, name.firstNamedChild, ...targets].map((node) => [
+      node?.type,
+      node?.text,
+    ]),
+    [
+      ["none", "None"],
+      ["identifier", "Ｎｏｎｅ"],
+      ["identifier", "ｉｆ"],
+      ["identifier", "Ｎｏｎｅ"],
+      ["identifier", "Ｔｒｕｅ"],
+      ["identifier", "Ｆａｌｓｅ"],
+    ],
+  );
+});
+
+test("An underscore opens a closed pattern only as the wildcard but may open a mapping key", () => {
+  const parser = createParser();
+  for (const pattern of ["_()", "_.x", "C(_.x)", "{'k': _.x}", "_.x | a"]) {
+    const source = `match x:\n    case ${pattern}: pass\n`;
+    assert.ok(parser.parse(source).rootNode.hasError, source);
+  }
+  const root = parser.parse(
+    "match x:\n    case {_.a: a._()} | C(_=_): pass\n",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root.descendantsOfType("value_pattern").map((node) => node.text),
+    ["_.a", "a._"],
+  );
+});
+
+test("An assignment cannot obtain a value from a continuation at EOF", () => {
+  const parser = createParser();
+  for (const newline of ["\n", "\r\n", "\r"]) {
+    const continued = `x = \\${newline}\\${newline}`;
+    assert.equal(parser.parse(continued).rootNode.hasError, true, continued);
+    assert.equal(
+      parser.parse(`${continued}1`).rootNode.hasError,
+      false,
+      continued,
+    );
+  }
+});
+
+test("NUL cannot separate a target from its value or a chained assignment", () => {
+  const parser = createParser();
+  for (const input of ["x = \0v", "x = \0y = z"])
+    assert.equal(parser.parse(input).rootNode.hasError, true, input);
+});
+
+test("Duplicate keywords and equal literal keys retain each source entry", () => {
+  const parser = createParser();
+  for (const [source, owner, item, field, first, second] of [
+    [
+      "f(x=1, ｘ=2)",
+      "argument_list",
+      "keyword_argument",
+      "name",
+      "x=1",
+      "ｘ=2",
+    ],
+    [
+      "class C(B, x=1, ｘ=2): pass",
+      "argument_list",
+      "keyword_argument",
+      "name",
+      "x=1",
+      "ｘ=2",
+    ],
+    [
+      "match v:\n    case C(x=a, ｘ=b): pass",
+      "class_pattern",
+      "keyword_pattern",
+      "name",
+      "x=a",
+      "ｘ=b",
+    ],
+    [
+      "match v:\n    case {1: a, True: b}: pass",
+      "mapping_pattern",
+      "key_pattern",
+      "key",
+      "1: a",
+      "True: b",
+    ],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const entries = [first, second];
+    const [container] = root.descendantsOfType(owner);
+    const items = container.namedChildren.filter((node) => node.type === item);
+    assert.deepEqual(
+      items.map((node) => node.text),
+      entries,
+    );
+    for (const [index, entry] of entries.entries()) {
+      const start = source.indexOf(entry);
+      const spelling = entry.split(/[=:]/)[0];
+      const node = items[index];
+      const key = node.childForFieldName(field);
+      assert.ok(key);
+      assert.deepEqual(
+        [node.startIndex, node.endIndex],
+        [start, start + entry.length],
+      );
+      assert.deepEqual(
+        [key.text, key.startIndex, key.endIndex],
+        [spelling, start, start + spelling.length],
+      );
+    }
+  }
+});
+
+test("The normalized __debug__ name cannot be bound, deleted or used as an explicit keyword", () => {
+  const parser = createParser();
+  for (const source of [
+    "__debug__ = 1",
+    "a, [*__debug__] = xs",
+    "__debug__: T",
+    "obj.__debug__ += 1",
+    "del obj.__debug__",
+    "del (__debug__, a)",
+    "( __debug__ := 1 )",
+    "for __debug__ in xs: pass",
+    "[a for obj.__debug__ in xs]",
+    "with x as __debug__: pass",
+    "try: pass\nexcept E as __debug__: pass",
+    "def __debug__(): pass",
+    "class __debug__: pass",
+    "def f(*__debug__): pass",
+    "lambda **__debug__: x",
+    "type __debug__ = T",
+    "type A[__debug__] = T",
+    "import __debug__.m",
+    "from m import __debug__",
+    "import m as __debug__",
+    "from m import a as __debug__",
+    "f(__debug__=1)",
+    "class C(__debug__=1): pass",
+    "match x:\n    case __debug__: pass",
+    "match x:\n    case C(__debug__=p): pass",
+    "match x:\n    case [*__debug__]: pass",
+    "match x:\n    case {**__debug__}: pass",
+    "match x:\n    case _ as __debug__: pass",
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+});
+
+test("Reading __debug__ retains its identifier spelling in expressions, imports and patterns", () => {
+  const parser = createParser();
+  for (const source of [
+    "__debug__",
+    "global __debug__",
+    "obj.__debug__.x = 1",
+    "del __debug__.x",
+    "__debug__[0] = 1",
+    "a[__debug__] = 1",
+    "import __debug__.m as alias",
+    "import m.__debug__",
+    "from __debug__ import x",
+    "from m import __debug__ as y",
+    "match x:\n    case __debug__(): pass",
+    "match x:\n    case C.__debug__: pass",
+    "match x:\n    case {__debug__.k: p}: pass",
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.ok(
+      root.descendantsOfType("identifier").some((n) => n.text === "__debug__"),
+      source,
+    );
+  }
+  for (const name of [
+    "_",
+    "__",
+    "__debug_",
+    "__debug___",
+    "__Debug__",
+    "__debug__値",
+    "__ｄｅｂｕｇ__x",
+  ]) {
+    const root = parser.parse(`${name} = 1`).rootNode;
+    assert.equal(root.hasError, false, name);
+    assert.equal(root.firstNamedChild?.childForFieldName("target")?.text, name);
+  }
+});
+
+test("Future imports retain the module, normalized feature spellings and aliases", () => {
+  const features = [
+    "nested_scopes",
+    "generators",
+    "division",
+    "absolute_import",
+    "with_statement",
+    "print_function",
+    "unicode_literals",
+    "barry_as_FLUFL",
+    "generator_stop",
+    "annotations",
+    "ａｎｎｏｔａｔｉｏｎｓ",
+    "neﬆed_scopes",
+    "dⅳision",
+  ];
+  const statement = createParser().parse(
+    `from __ｆｕｔｕｒｅ__ import (\n  ${features.join(", ")} as enabled,\n)\n`,
+  ).rootNode;
+  assert.equal(statement.hasError, false);
+  const owner = statement.firstNamedChild;
+  assert.ok(owner);
+  assert.equal(owner.type, "from_import_statement");
+  assert.equal(owner.childForFieldName("module")?.text, "__ｆｕｔｕｒｅ__");
+  const items = owner.descendantsOfType("from_import_item");
+  assert.deepEqual(
+    items.map((item) => item.childForFieldName("name")?.text),
+    features,
+  );
+  assert.equal(items.at(-1)?.childForFieldName("alias")?.text, "enabled");
+});
+
+test("Only a module docstring and preceding future statements may precede a future import", () => {
+  const parser = createParser();
+  const statement = "from __future__ import annotations";
+  for (const prefix of [
+    "",
+    "# comment\n\n",
+    '((r"one"\n "two")); ',
+    '"doc"\n# comment\n\n',
+    `${statement}; `,
+    `${statement};\n`,
+    `"doc"; ${statement}\n`,
+  ]) {
+    const source = `${prefix}${statement}; x = 1\n`;
+    assert.equal(parser.parse(source).rootNode.hasError, false, source);
+  }
+  for (const prefix of [
+    "pass\n",
+    "pass; ",
+    "if ready: ",
+    "def f():\n    ",
+    '"doc"; "two"; ',
+    'b"bytes"\n',
+    'f"text"\n',
+    't"text"\n',
+    '"a" + "b"\n',
+    '("tuple",)\n',
+    `${statement}; pass\n`,
+  ]) {
+    const source = prefix + statement;
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  }
+});
+
+test("Future feature restrictions apply only to imports from the absolute future module", () => {
+  const parser = createParser();
+  for (const item of [
+    "nope",
+    "braces",
+    "*",
+    "divisionas x",
+    "annotationsＸ",
+    "(division, nope as valid)",
+  ]) {
+    const source = `from __future__ import ${item}`;
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  }
+  for (const statement of [
+    "from .__future__ import braces",
+    "from __future__.tools import *",
+    "from __future__ \\\n .tools import nope",
+    "from __future__x import nope",
+    "import __future__",
+  ])
+    assert.equal(
+      parser.parse(`pass\n${statement}`).rootNode.hasError,
+      false,
+      statement,
+    );
+});

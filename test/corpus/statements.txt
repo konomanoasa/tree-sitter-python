@@ -1,4 +1,27 @@
 ==================
+A for header requires in
+:error
+==================
+for value: pass
+---
+
+==================
+A for header requires an iterable after in
+:error
+==================
+for item in: pass
+---
+
+==================
+An async for header requires a suite
+:error
+==================
+async for rest in values:
+---
+
+
+
+==================
 A lazy import and an ordinary lazy binding have different owners
 ==================
 lazy = 1
@@ -8,7 +31,8 @@ lazy from ..pkg import (item as alias,)
 (file
   (assignment
     target: (identifier)
-    value: (integer (decimal_digits)))
+    value: (integer
+      (decimal_digits)))
   (from_import_statement
     module: (relative_module
       (dotted_name
@@ -38,33 +62,6 @@ type Pair[T] = tuple[T, T]
       object: (identifier)
       (identifier)
       (identifier))))
-
-==================
-A class owns its bases and the definition inside its suite
-==================
-class Box[T](Base):
-    def size(self): return self.length
----
-
-(file
-  (class_definition
-    name: (identifier)
-    (type_parameters
-      (type_parameter
-        name: (identifier)))
-    bases: (argument_list
-      (identifier))
-    body: (suite
-      (function_definition
-        name: (identifier)
-        parameters: (parameters
-          (parameter
-            name: (identifier)))
-        body: (suite
-          (return_statement
-            value: (attribute
-              object: (identifier)
-              name: (identifier))))))))
 
 ==================
 Parenthesized managers are separate items unless an outer binding takes the tuple
@@ -99,6 +96,79 @@ with ((left, right),): pass
       (pass_statement))))
 
 ==================
+Name declarations and deletion retain separate statements on one logical line
+==================
+global count, total; nonlocal rows; del rows[0]; assert count, total
+---
+
+(file
+  (global_statement
+    (identifier)
+    (identifier))
+  (nonlocal_statement
+    (identifier))
+  (delete_statement
+    (subscript
+      object: (identifier)
+      (integer
+        (decimal_digits))))
+  (assert_statement
+    condition: (identifier)
+    message: (identifier)))
+
+==================
+A with item requires its target before a comma
+:error
+==================
+with (first as, second as name): pass
+---
+
+
+
+==================
+An incomplete as keyword cannot end a with item
+:error
+==================
+with (first i, second): pass
+---
+
+==================
+A name cannot trail the last with item
+:error
+==================
+with (first, last no): pass
+---
+
+
+
+==================
+A class owns its bases and the definition inside its suite
+==================
+class Box[T](Base):
+    def size(self): return self.length
+---
+
+(file
+  (class_definition
+    name: (identifier)
+    (type_parameters
+      (type_parameter
+        name: (identifier)))
+    bases: (argument_list
+      (identifier))
+    body: (suite
+      (function_definition
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            name: (identifier)))
+        body: (suite
+          (return_statement
+            value: (attribute
+              object: (identifier)
+              name: (identifier))))))))
+
+==================
 A while loop owns its else after an inner conditional and loop control statements
 ==================
 while active:
@@ -119,73 +189,6 @@ else: pass
     (else_clause
       body: (suite
         (pass_statement)))))
-
-==================
-Name declarations and deletion retain separate statements on one logical line
-==================
-global count, total; nonlocal rows; del rows[0]; assert count, total
----
-
-(file
-  (global_statement
-    (identifier)
-    (identifier))
-  (nonlocal_statement
-    (identifier))
-  (delete_statement
-    (subscript
-      object: (identifier)
-      (integer (decimal_digits))))
-  (assert_statement
-    condition: (identifier)
-    message: (identifier)))
-
-==================
-Exception-group handlers and finally each own their suite
-==================
-try: pass
-except* E, F:
-    raise
-finally: pass
----
-
-(file
-  (try_statement
-    body: (suite
-      (pass_statement))
-    (except_group_clause
-      type: (identifier)
-      type: (identifier)
-      body: (suite
-        (raise_statement)))
-    (finally_clause
-      body: (suite
-        (pass_statement)))))
-
-==================
-A decorated generic function keeps its annotation and positional-only parameter
-==================
-@wrap
-def f[T](x: T, /) -> T: return x
----
-
-(file
-  (decorated_definition
-    (decorator
-      (identifier))
-    definition: (function_definition
-      name: (identifier)
-      (type_parameters
-        (type_parameter
-          name: (identifier)))
-      parameters: (parameters
-        (parameter
-          name: (identifier)
-          annotation: (identifier)))
-      return_type: (identifier)
-      body: (suite
-        (return_statement
-          value: (identifier))))))
 
 ==================
 An async for loop retains its context manager and loop else
@@ -215,6 +218,28 @@ else: return
         (return_statement)))))
 
 ==================
+Exception-group handlers and finally each own their suite
+==================
+try: pass
+except* E, F:
+    raise
+finally: pass
+---
+
+(file
+  (try_statement
+    body: (suite
+      (pass_statement))
+    (except_group_clause
+      type: (identifier)
+      type: (identifier)
+      body: (suite
+        (raise_statement)))
+    (finally_clause
+      body: (suite
+        (pass_statement)))))
+
+==================
 An unparenthesized singleton exception tuple retains its comma in each kind of handler
 ==================
 try: pass
@@ -225,45 +250,177 @@ except* E,: pass
 
 (file
   (try_statement
-    body: (suite (pass_statement))
+    body: (suite
+      (pass_statement))
     (except_clause
       type: (identifier)
-      body: (suite (pass_statement))))
+      body: (suite
+        (pass_statement))))
   (try_statement
-    body: (suite (pass_statement))
+    body: (suite
+      (pass_statement))
     (except_group_clause
       type: (identifier)
-      body: (suite (pass_statement)))))
+      body: (suite
+        (pass_statement)))))
 
 ==================
-Only a star import or the NFKC-equivalent absolute future module rejects the lazy modifier
+A nested try body cannot contain a lazy import
+:error
 ==================
-lazy from m import *
-lazy from __future__ import annotations
-lazy from __ｆｕｔｕｒｅ__ import annotations
-lazy from __future__ import *
-lazy from .__future__ import a
-lazy from __future__.tools import b
+try:
+    if ready: lazy import a as b
+except* E: pass
+---
+
+==================
+An exception group handler cannot contain a lazy from import
+:error
+==================
+try: pass
+except* E: lazy from .p import q
+---
+
+==================
+A try else suite cannot contain a lazy import
+:error
+==================
+try: pass
+except E: pass
+else: import lazy; lazy import c
+---
+
+==================
+A finally suite cannot contain a lazy from import
+:error
+==================
+try: pass
+finally:
+    lazy = 1
+    lazy from pkg import name
+lazy import outside
+---
+
+
+
+==================
+A decorated generic function keeps its annotation and positional-only parameter
+==================
+@wrap
+def f[T](x: T, /) -> T: return x
 ---
 
 (file
+  (decorated_definition
+    (decorator
+      (identifier))
+    definition: (function_definition
+      name: (identifier)
+      (type_parameters
+        (type_parameter
+          name: (identifier)))
+      parameters: (parameters
+        (parameter
+          name: (identifier)
+          annotation: (identifier)))
+      return_type: (identifier)
+      body: (suite
+        (return_statement
+          value: (identifier))))))
+
+==================
+A type parameter without a default cannot follow a defaulted one
+:error
+==================
+class Box[T = int, *Ts]: pass
+---
+
+==================
+A star import cannot be lazy
+:error
+==================
+lazy from m import *
+---
+
+==================
+An absolute future import cannot be lazy
+:error
+==================
+lazy from __future__ import annotations
+---
+
+==================
+A normalized absolute future import cannot be lazy
+:error
+==================
+lazy from __ｆｕｔｕｒｅ__ import annotations
+---
+
+
+
+==================
+A return annotation arrow requires a type
+:error
+==================
+def f() -> : pass
+next_value = 1
+---
+
+==================
+A semicolon ends a module docstring before a future import
+==================
+"module"; from __future__ import (division as divide, annotations)
+from __future__ import generators
+pass
+---
+
+(file
+  (expression_statement (string_literal (string_open) (string_content) (string_close)))
   (from_import_statement
-    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
-    module: (dotted_name (identifier)))
+    module: (dotted_name (identifier))
+    (from_import_item name: (identifier) alias: (identifier))
+    (from_import_item name: (identifier)))
   (from_import_statement
-    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
     module: (dotted_name (identifier))
     (from_import_item name: (identifier)))
-  (from_import_statement
-    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
-    module: (dotted_name (identifier))
-    (from_import_item name: (identifier)))
-  (from_import_statement
-    issue: (syntax_issue (invalid_syntax (invalid_lazy_import)))
-    module: (dotted_name (identifier)))
-  (from_import_statement
-    module: (relative_module (dotted_name (identifier)))
-    (from_import_item name: (identifier)))
-  (from_import_statement
-    module: (dotted_name (identifier) (identifier))
-    (from_import_item name: (identifier))))
+  (pass_statement))
+
+==================
+Control transfers retain their enclosing suites across an except* boundary
+==================
+def outer():
+    while active:
+        try: pass
+        except* E:
+            break
+            continue
+            return
+            while ready:
+                break
+                continue
+            else: break
+            def inner(): return
+---
+
+(file
+  (function_definition
+    name: (identifier)
+    body: (suite
+      (while_statement
+        condition: (identifier)
+        body: (suite
+          (try_statement
+            body: (suite (pass_statement))
+            (except_group_clause
+              type: (identifier)
+              body: (suite
+                (break_statement)
+                (continue_statement)
+                (return_statement)
+                (while_statement
+                  condition: (identifier)
+                  body: (suite (break_statement) (continue_statement))
+                  (else_clause body: (suite (break_statement))))
+                (function_definition
+                  name: (identifier)
+                  body: (suite (return_statement)))))))))))

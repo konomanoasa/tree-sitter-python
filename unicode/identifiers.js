@@ -1,8 +1,7 @@
 import data from "./properties.json" with { type: "json" };
+import { withCharacters } from "./ranges.js";
 
-const underscore = "_".charCodeAt(0);
-export const identifierStart = [
-  ...data.properties.XID_Start,
-  [underscore, underscore],
-].sort(([a], [b]) => a - b);
+export const identifierStart = withCharacters(data.properties.XID_Start, {
+  add: "_",
+});
 export const identifierContinue = data.properties.XID_Continue;

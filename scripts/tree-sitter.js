@@ -75,14 +75,13 @@ function tokenHeader(externals) {
     "  TOKEN_COUNT",
     "};",
     "",
-    "static inline int32_t nfkc_future_letter(int32_t codepoint) {",
-    "  if (codepoint < 128) return codepoint;",
+    "static inline const char *nfkc_import_spelling(int32_t codepoint) {",
     "  switch (codepoint) {",
-    ...Object.entries(unicode.nfkcFutureLetters).flatMap(([ascii, forms]) => [
+    ...Object.entries(unicode.nfkcNameLetters).flatMap(([ascii, forms]) => [
       ...forms.map((point) => `    case 0x${point.toString(16)}:`),
-      `      return '${ascii}';`,
+      `      return "${ascii}";`,
     ]),
-    "    default: return codepoint;",
+    "    default: return 0;",
     "  }",
     "}",
     "",
