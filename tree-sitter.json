@@ -7,9 +7,13 @@
       "scope": "source.python",
       "path": ".",
       "file-types": ["py"],
-      "injection-regex": "^python$",
       "highlights": "queries/highlights.scm",
-      "external-files": ["src/tokens.h", "unicode/identifiers.js", "unicode/properties.json", "unicode/ranges.js"]
+      "external-files": [
+        "src/tokens.h",
+        "unicode/identifiers.js",
+        "unicode/properties.json",
+        "unicode/ranges.js"
+      ]
     }
   ],
   "metadata": {

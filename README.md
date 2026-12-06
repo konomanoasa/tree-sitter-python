@@ -5,7 +5,8 @@
 [![npm](https://img.shields.io/npm/v/@konomanoasa/tree-sitter-python)](https://www.npmjs.com/package/@konomanoasa/tree-sitter-python)
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-python)](https://pypi.org/project/konomanoasa-tree-sitter-python/)
 
-[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for Python 3.15.2.
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
+Python 3.15.2.
 
 ## Installation
 
