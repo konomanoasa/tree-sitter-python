@@ -17,9 +17,10 @@ enum Token {
   TOK_CLOSE_BRACKET,
   TOK_OPEN_BRACE,
   TOK_CLOSE_BRACE,
-  TOK_GROUPED_INTEGER_START,
+  TOK_DECIMAL_INTEGER_START,
   TOK_BASED_INTEGER_START,
   TOK_FLOAT_START,
+  TOK_LEADING_ZERO_FLOAT_START,
   TOK_IMAGINARY_START,
   TOK_NUMBER_SEPARATOR,
   TOK_FRACTION_DIGITS,
@@ -93,6 +94,38 @@ static inline const char *nfkc_import_spelling(int32_t codepoint) {
     case 0x1d647:
     case 0x1d67b:
       return "L";
+    case 0x1d3a:
+    case 0x2115:
+    case 0xff2e:
+    case 0x1d40d:
+    case 0x1d441:
+    case 0x1d475:
+    case 0x1d4a9:
+    case 0x1d4dd:
+    case 0x1d511:
+    case 0x1d579:
+    case 0x1d5ad:
+    case 0x1d5e1:
+    case 0x1d615:
+    case 0x1d649:
+    case 0x1d67d:
+      return "N";
+    case 0x1d40:
+    case 0xff34:
+    case 0x1d413:
+    case 0x1d447:
+    case 0x1d47b:
+    case 0x1d4af:
+    case 0x1d4e3:
+    case 0x1d517:
+    case 0x1d54b:
+    case 0x1d57f:
+    case 0x1d5b3:
+    case 0x1d5e7:
+    case 0x1d61b:
+    case 0x1d64f:
+    case 0x1d683:
+      return "T";
     case 0x1d41:
     case 0xff35:
     case 0x1d414:

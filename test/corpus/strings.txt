@@ -1,5 +1,5 @@
 ==================
-A format accepts a dictionary field immediately after a width field
+Doubled opening braces after a width field belong to the format and doubled closing braces to the string
 ==================
 f"{x:{w}{{}}}"
 t"{x:{w}{{}}}}}"
@@ -15,8 +15,8 @@ t"{x:{w}{{}}}}}"
         (format_spec
           (replacement_field
             value: (identifier))
-          (replacement_field
-            value: (dictionary))))
+          (escaped_brace)))
+      (escaped_brace)
       (string_close)))
   (expression_statement
     (template_string
@@ -27,15 +27,15 @@ t"{x:{w}{{}}}}}"
         (format_spec
           (replacement_field
             value: (identifier))
-          (replacement_field
-            value: (dictionary))))
+          (escaped_brace)))
+      (escaped_brace)
       (escaped_brace)
       (string_close))))
 
 ==================
-A format specification owns its nested replacement field
+A format specification can start with a dictionary replacement field
 ==================
-f"{value:{width}}"
+f"{value:{{}}}"
 ---
 
 (file
@@ -47,7 +47,7 @@ f"{value:{width}}"
         value: (identifier)
         (format_spec
           (replacement_field
-            value: (identifier))))
+            value: (dictionary))))
       (string_close))))
 
 ==================
@@ -80,10 +80,31 @@ y = 2
 ---
 
 ==================
-A nested format field cannot contain another replacement field
-:error
+A third field can supply the format of a nested field
 ==================
 f"{x:{y:{z}}}"
+---
+
+(file
+  (expression_statement
+    (formatted_string
+      (string_prefix)
+      (string_open)
+      (replacement_field
+        value: (identifier)
+        (format_spec
+          (replacement_field
+            value: (identifier)
+            (format_spec
+              (replacement_field
+                value: (identifier))))))
+      (string_close))))
+
+==================
+A fourth field in the same template string exceeds its nesting limit
+:error
+==================
+t"{a:{b:{c:{d}}}}"
 ---
 
 ==================

@@ -10,7 +10,7 @@
       "highlights": "queries/highlights.scm",
       "external-files": [
         "src/tokens.h",
-        "unicode/identifiers.js",
+        "unicode/characters.js",
         "unicode/properties.json",
         "unicode/ranges.js"
       ]
@@ -18,8 +18,8 @@
   ],
   "metadata": {
     "version": "0.5.0",
-    "license": "MIT",
     "description": "Tree-sitter grammar for Python.",
+    "license": "MIT",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-python"
     }

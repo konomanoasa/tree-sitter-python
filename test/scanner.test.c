@@ -94,7 +94,7 @@ static void tab_indented_suite_restores_its_columns_and_dedent(void) {
 static void
 indentation_and_replacement_fields_share_the_serialized_limit(void) {
   Scanner scanner = {0};
-  enum { field_depth = 227, full_depth = 229 };
+  enum { field_depth = 284, full_depth = 286 };
   char line[full_depth + 3] = {0};
   for (unsigned depth = 1; depth <= field_depth; ++depth) {
     line[depth - 1] = ' ';
@@ -111,7 +111,7 @@ indentation_and_replacement_fields_share_the_serialized_limit(void) {
   memset(state, '!', sizeof(state));
   unsigned length =
     tree_sitter_python_external_scanner_serialize(&scanner, state);
-  assert(length == 1022);
+  assert(length == 1023);
   assert(length <= sizeof(state) && sizeof(state) - length < sizeof(Frame));
   if (length < sizeof(state)) assert(state[length] == '!');
 
@@ -134,18 +134,18 @@ indentation_and_replacement_fields_share_the_serialized_limit(void) {
   assert(!scan(&restored, "", TOK_DEDENT, 0));
 }
 
-static void mixed_indentation_compares_every_tab_width_after_restore(void) {
+static void mixed_indentation_compares_both_columns_after_restore(void) {
   Scanner scanner = {0};
   assert(scan(&scanner, "  \t\tpass", TOK_INDENT, 4));
   assert(scan(&scanner, "\n", TOK_NEWLINE, 1));
   char state[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   unsigned length =
     tree_sitter_python_external_scanner_serialize(&scanner, state);
-  assert(length == 11);
+  assert(length == 9);
   Scanner restored = {0};
   tree_sitter_python_external_scanner_deserialize(&restored, state, length);
-  assert(!scan(&restored, " \t \tpass", TOK_LINE_START, 4));
-  assert(scan(&restored, "\t  \tpass", TOK_LINE_START, 4));
+  assert(!scan(&restored, "\t\tpass", TOK_LINE_START, 2));
+  assert(scan(&restored, " \t \tpass", TOK_LINE_START, 4));
 }
 
 static void radix_prefix_requires_a_complete_digit_run(void) {
@@ -197,7 +197,7 @@ int main(void) {
   recovery_recognizes_existing_indent_levels_and_physical_newlines();
   tab_indented_suite_restores_its_columns_and_dedent();
   indentation_and_replacement_fields_share_the_serialized_limit();
-  mixed_indentation_compares_every_tab_width_after_restore();
+  mixed_indentation_compares_both_columns_after_restore();
   radix_prefix_requires_a_complete_digit_run();
   grouped_delimiters_restore_at_the_depth_limit();
   literal_tokens_respect_the_requested_symbols();

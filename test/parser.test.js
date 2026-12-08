@@ -34,30 +34,24 @@ test("A backslash followed by a space, a name or a NUL cannot start a line conti
   }
 });
 
-test("Fullwidth spellings of keywords retain their source text as identifiers", () => {
-  const root = createParser().parse(
-    "None\nＮｏｎｅ\nｉｆ = 1\nＮｏｎｅ = 1\nＴｒｕｅ = 1\nＦａｌｓｅ = 1",
-  ).rootNode;
-  assert.equal(root.hasError, false);
-  const [constant, name, ...assignments] = root.namedChildren;
-  const targets = assignments.map((assignment) => {
-    assert.equal(assignment.type, "assignment");
-    return assignment.childForFieldName("target");
-  });
-  assert.deepEqual(
-    [constant.firstNamedChild, name.firstNamedChild, ...targets].map((node) => [
-      node?.type,
-      node?.text,
-    ]),
-    [
-      ["none", "None"],
-      ["identifier", "Ｎｏｎｅ"],
-      ["identifier", "ｉｆ"],
-      ["identifier", "Ｎｏｎｅ"],
-      ["identifier", "Ｔｒｕｅ"],
-      ["identifier", "Ｆａｌｓｅ"],
-    ],
-  );
+test("Names normalizing to singleton constants are invalid in identifier positions", () => {
+  const parser = createParser();
+  for (const name of ["Ｎｏｎｅ", "ᵀrue", "Falſe"]) {
+    for (const source of [
+      name,
+      `${name} = 1`,
+      `obj.${name}`,
+      `def f(${name}): pass`,
+    ])
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  }
+  for (const name of ["ｉｆ", "Ｎｏｎ", "ℕonex", "false"]) {
+    const root = parser.parse(`${name} = True`).rootNode;
+    assert.equal(root.hasError, false, name);
+    const assignment = root.firstNamedChild;
+    assert.equal(assignment?.childForFieldName("target")?.text, name);
+    assert.equal(assignment?.childForFieldName("value")?.type, "boolean");
+  }
 });
 
 test("An underscore opens a closed pattern only as the wildcard but may open a mapping key", () => {

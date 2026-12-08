@@ -89,11 +89,13 @@ else: pass
         (pass_statement)))))
 
 ==================
-The indentation before the first continuation determines the suite of a statement
+The first nonzero column before a leading backslash sets both indentation columns
 ==================
 if ready:
-    \
+	\
+  \
 pass
+        pass
 finish()
 ---
 
@@ -102,11 +104,32 @@ finish()
     condition: (identifier)
     body: (suite
       (line_continuation)
+      (line_continuation)
+      (pass_statement)
       (pass_statement)))
   (expression_statement
     (call
       function: (identifier)
       arguments: (argument_list))))
+
+==================
+Continuations at column zero use both indentation columns of the statement
+==================
+if x:
+\
+\
+	pass
+	pass
+---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (line_continuation)
+      (line_continuation)
+      (pass_statement)
+      (pass_statement))))
 
 ==================
 An if header requires a suite before else
@@ -160,13 +183,21 @@ end = False
 
 
 ==================
-Columns equal only at tab width two are ambiguous even when widths one and eight agree
-:error
+A deeper suite at tab widths one and eight admits equality at width two
 ==================
 if x:
   	if y:
  	  pass
 ---
+
+(file
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          (pass_statement))))))
 
 ==================
 An unfinished addition in a grouping cannot be completed by else
@@ -225,10 +256,10 @@ else:
 
 
 ==================
-Tab width must give a consistent order for a nested suite
+A new indentation level must be deeper at both tab widths
 :error
 ==================
 if outer:
-	if inner:
-         pass
+        if inner:
+	 pass
 ---

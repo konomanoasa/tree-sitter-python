@@ -48,9 +48,16 @@ obj.
 
 
 ==================
-Adjacent or and else keywords do not start an octal literal or an exponent
+An octal prefix requires digits even when followed by the rest of the or keyword
+:error
 ==================
 0or x
+---
+
+==================
+Adjacent keywords can follow a zero digit sequence or a fraction
+==================
+00or x
 0if .5else 2
 ---
 
@@ -70,11 +77,26 @@ Adjacent or and else keywords do not start an octal literal or an exponent
         (decimal_digits)))))
 
 ==================
-A leading zero before a nonzero digit cannot end a number at else
-:error
+Leading zeros before an adjacent else can form a floating-point condition
 ==================
 a if 02else b
+a if 0_2else b
 ---
+
+(file
+  (expression_statement
+    (conditional_expression
+      consequence: (identifier)
+      condition: (float
+        (decimal_digits))
+      alternative: (identifier)))
+  (expression_statement
+    (conditional_expression
+      consequence: (identifier)
+      condition: (float
+        (decimal_digits)
+        (decimal_digits))
+      alternative: (identifier))))
 
 ==================
 An exponent sign requires a digit at EOF

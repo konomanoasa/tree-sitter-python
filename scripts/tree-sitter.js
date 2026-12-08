@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import unicode from "../unicode/properties.json" with { type: "json" };
+import { nfkcNameLetters } from "../unicode/characters.js";
 
 export const root = resolve(import.meta.dirname, "..");
 const cli = fileURLToPath(
@@ -78,7 +78,7 @@ function tokenHeader(externals) {
     "",
     "static inline const char *nfkc_import_spelling(int32_t codepoint) {",
     "  switch (codepoint) {",
-    ...Object.entries(unicode.nfkcNameLetters).flatMap(([ascii, forms]) => [
+    ...Object.entries(nfkcNameLetters).flatMap(([ascii, forms]) => [
       ...forms.map((point) => `    case 0x${point.toString(16)}:`),
       `      return "${ascii}";`,
     ]),

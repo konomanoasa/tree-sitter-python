@@ -1,5 +1,8 @@
-import { identifierContinue, identifierStart } from "./unicode/identifiers.js";
-import unicode from "./unicode/properties.json" with { type: "json" };
+import {
+  identifierContinue,
+  identifierLetter,
+  identifierStart,
+} from "./unicode/characters.js";
 import { characterClass } from "./unicode/ranges.js";
 
 function headerBody($, inTry = false) {
@@ -12,25 +15,31 @@ function headerBody($, inTry = false) {
 function identifierPatterns() {
   const start = characterClass(identifierStart);
   const rest = characterClass(identifierContinue);
-  const shorter = [];
-  const different = [];
-  let prefix = "";
-  for (const letter of "__debug__") {
-    // Only ASCII underscore can start an identifier and normalize to "_".
-    const forms = prefix ? unicode.nfkcNameLetters[letter] : [];
-    const expected = characterClass(
-      [letter.codePointAt(0), ...forms].map((point) => [point, point]),
-    );
-    different.push(`${prefix}[${prefix ? rest : start}--${expected}]`);
-    if (prefix) shorter.push(prefix);
-    prefix += expected;
+  const constants = ["False", "None", "True"];
+  // Keyword extraction needs the ASCII spellings.
+  const complete = [...constants];
+  const continuing = [];
+  const initials = [];
+  let debug;
+  for (const name of ["__debug__", ...constants]) {
+    let prefix = "";
+    for (const letter of name) {
+      const expected = identifierLetter(letter, !prefix);
+      if (prefix) {
+        complete.push(prefix);
+        continuing.push(`${prefix}[${rest}--${expected}]`);
+      } else initials.push(expected);
+      prefix += expected;
+    }
+    continuing.push(prefix + rest);
+    if (name === "__debug__") debug = new RustRegex(prefix);
   }
-  different.push(prefix + rest);
+  continuing.push(`[${start}--[${initials.join("")}]]`);
   return {
     ordinary: new RustRegex(
-      `(?:${different.join("|")})${rest}*|${shorter.join("|")}`,
+      `(?:${continuing.join("|")})${rest}*|${complete.join("|")}`,
     ),
-    debug: new RustRegex(prefix),
+    debug,
   };
 }
 
@@ -178,31 +187,6 @@ function interpolated($, prefix) {
       $.named_unicode_escape,
       $.escaped_brace,
       $.replacement_field,
-    ),
-  );
-}
-
-function replacement($, spec) {
-  return seq(
-    alias($._field_open, "{"),
-    field("value", choice($._expressions, $.yield_expression)),
-    optional("="),
-    optional($.conversion),
-    optional(spec),
-    alias($._field_close, "}"),
-  );
-}
-
-function format($, ...fields) {
-  return seq(
-    alias($._format_colon, ":"),
-    repeat(
-      choice(
-        $.format_text,
-        $.escape_sequence,
-        $.named_unicode_escape,
-        ...fields,
-      ),
     ),
   );
 }
@@ -370,9 +354,10 @@ export default grammar({
     $._close_bracket,
     $._open_brace,
     $._close_brace,
-    $._grouped_integer_start,
+    $._decimal_integer_start,
     $._based_integer_start,
     $._float_start,
+    $._leading_zero_float_start,
     $._imaginary_start,
     $._number_separator,
     $._fraction_digits,
@@ -653,8 +638,7 @@ export default grammar({
     ellipsis: (_) => "...",
     integer: ($) =>
       choice(
-        alias(/0+|[1-9][0-9]*/, $.decimal_digits),
-        seq($._grouped_integer_start, $._digitpart, $._number_end),
+        seq($._decimal_integer_start, $._digitpart, $._number_end),
         seq(
           $._based_integer_start,
           choice(
@@ -665,7 +649,14 @@ export default grammar({
           $._number_end,
         ),
       ),
-    float: ($) => seq($._float_start, $._float_body, $._number_end),
+    float: ($) =>
+      seq(
+        choice(
+          seq($._float_start, $._float_body),
+          seq($._leading_zero_float_start, $._digitpart),
+        ),
+        $._number_end,
+      ),
     imaginary: ($) =>
       seq(
         $._imaginary_start,
@@ -1204,16 +1195,33 @@ export default grammar({
         field("name", $.unicode_name),
         alias($._named_escape_close, "}"),
       ),
-    replacement_field: ($) => replacement($, $.format_spec),
-    _nested_field: ($) =>
-      replacement($, alias($._nested_format, $.format_spec)),
+    replacement_field: ($) =>
+      seq(
+        alias($._field_open, "{"),
+        field("value", choice($._expressions, $.yield_expression)),
+        optional("="),
+        optional($.conversion),
+        optional($.format_spec),
+        alias($._field_close, "}"),
+      ),
     conversion: ($) =>
       seq(
         alias($._conversion_start, "!"),
         field("name", alias(token.immediate(/[sra]/), $.conversion_name)),
       ),
-    format_spec: ($) => format($, alias($._nested_field, $.replacement_field)),
-    _nested_format: ($) => format($),
+    format_spec: ($) =>
+      seq(
+        alias($._format_colon, ":"),
+        repeat(
+          choice(
+            $.format_text,
+            $.escape_sequence,
+            $.named_unicode_escape,
+            $.escaped_brace,
+            $.replacement_field,
+          ),
+        ),
+      ),
     ...signatureRules(true),
     ...signatureRules(false),
     comment: ($) =>

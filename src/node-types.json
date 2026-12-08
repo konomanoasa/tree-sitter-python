@@ -5588,6 +5588,10 @@
           "named": true
         },
         {
+          "type": "escaped_brace",
+          "named": true
+        },
+        {
           "type": "format_text",
           "named": true
         },

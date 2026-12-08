@@ -219,6 +219,8 @@ test("Lazy imports follow the surrounding suite and the imported module", () => 
 
 test("Restoring number components reclassifies bases, exponents and imaginary units", () => {
   for (const [prefix, intact, damaged, suffix] of [
+    ["0", " ", "", "or x"],
+    ["a if 0_2", "", " ", "else b"],
     ["0", "o", "b", "7_1"],
     ["value=0", "X", "", "_FA_CE"],
     ["value=0b", "10", "2"],
@@ -252,7 +254,7 @@ test("Repairing literal boundaries restores strings, named escapes and nested fo
     ["t'{x!", "a", "(a[':'])", ":10}'"],
     ["f'{value!", "r", "r y", "}'"],
     ["f'{x!", "a", "# gap\n a", "}'"],
-    ["f'{x:", "{width}", "{nested:{deep}}", "}'"],
+    ["f'{x:{nested:{", "deep", "deep:{extra}", "}}}'"],
     ["f'{", "(lambda x: x)", "lambda x: x", "}'"],
     ["f'{data[", "'key']", "'key'", ":>3}'"],
     ["f'{{x", "}}", "}", "'"],
@@ -265,6 +267,22 @@ test("Repairing literal boundaries restores strings, named escapes and nested fo
     repair(`${prefix}\\U`, "0010FFFF", "00110000", "'");
   }
   repair("b'", "abc", "あ", "'");
+});
+
+test("Removing a width field turns following doubled braces into a dictionary field", () => {
+  const edit = editHistory('f"{x:{w}{{}}}"');
+  const dictionary = edit(0, 5, "{w}", "");
+  assert.equal(dictionary.descendantsOfType("dictionary")[0]?.text, "{}");
+  const restored = edit(0, 5, "", "{w}");
+  assert.deepEqual(
+    restored
+      .descendantsOfType("escaped_brace")
+      .map((node) => [node.text, node.parent?.type]),
+    [
+      ["{{", "format_spec"],
+      ["}}", "formatted_string"],
+    ],
+  );
 });
 
 test("Indenting an else suite reassigns it from the outer to the inner conditional", () => {
@@ -295,25 +313,24 @@ test("An explicit continuation needs both its newline and a following physical l
   }
 });
 
-test("Changing a continued comment to a statement rechecks indentation before the first backslash", () => {
+test("Editing a continued comment or its leading indentation reassigns the statement to its suite", () => {
   const edit = editHistory(
-    [
-      "if ok:",
-      "    start()",
-      "\\",
-      "    \\",
-      "    # pass",
-      "finish()",
-      "",
-    ].join("\r\n"),
+    ["if ok:", "    start()", "\\", "    \\", "# pass", "finish()", ""].join(
+      "\r\n",
+    ),
   );
-  const root = edit(4, 4, "# ", "");
-  const pass = root.namedChildren.find(
-    (node) => node.type === "pass_statement",
+  const root = edit(4, 0, "# ", "");
+  const [pass] = root.descendantsOfType("pass_statement");
+  assert.equal(pass.parent?.type, "suite");
+  assert.deepEqual(pass.startPosition, { row: 4, column: 0 });
+  assert.deepEqual(pass.endPosition, { row: 4, column: 4 });
+  const dedented = edit(3, 0, "    ", "");
+  assert.equal(
+    dedented.descendantsOfType("pass_statement")[0]?.parent?.type,
+    "file",
   );
-  assert.deepEqual(pass?.startPosition, { row: 4, column: 4 });
-  assert.deepEqual(pass.endPosition, { row: 4, column: 8 });
-  edit(4, 4, "", "# ");
+  edit(3, 0, "", "    ");
+  edit(4, 0, "", "# ");
 });
 
 test("Editing a literal prefix switches between Unicode names, raw fields and bytes escapes", () => {
