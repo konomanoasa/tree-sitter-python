@@ -13,19 +13,19 @@ typedef struct {
   unsigned end;
 } Input;
 
-static void step(TSLexer *lexer, bool skip) {
+static void mock_advance(TSLexer *lexer, bool skip) {
   (void)skip;
   Input *input = (Input *)lexer;
   assert(input->text[input->position]);
   lexer->lookahead = input->text[++input->position];
 }
 
-static void mark(TSLexer *lexer) {
+static void mock_mark_end(TSLexer *lexer) {
   Input *input = (Input *)lexer;
   input->end = input->position;
 }
 
-static bool at_end(const TSLexer *lexer) {
+static bool mock_eof(const TSLexer *lexer) {
   return lexer->lookahead == 0;
 }
 
@@ -40,7 +40,10 @@ static bool scan_with_symbols(
 ) {
   Input input = {
     .lexer =
-      {.advance = step, .mark_end = mark, .eof = at_end, .lookahead = text[0]},
+      {.advance = mock_advance,
+        .mark_end = mock_mark_end,
+        .eof = mock_eof,
+        .lookahead = text[0]},
     .text = text
   };
   bool scanned =

@@ -375,14 +375,24 @@ pass
 ---
 
 (file
-  (expression_statement (string_literal (string_open) (string_content) (string_close)))
+  (expression_statement
+    (string_literal
+      (string_open)
+      (string_content)
+      (string_close)))
   (from_import_statement
-    module: (dotted_name (identifier))
-    (from_import_item name: (identifier) alias: (identifier))
-    (from_import_item name: (identifier)))
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier)
+      alias: (identifier))
+    (from_import_item
+      name: (identifier)))
   (from_import_statement
-    module: (dotted_name (identifier))
-    (from_import_item name: (identifier)))
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier)))
   (pass_statement))
 
 ==================
@@ -410,7 +420,8 @@ def outer():
         condition: (identifier)
         body: (suite
           (try_statement
-            body: (suite (pass_statement))
+            body: (suite
+              (pass_statement))
             (except_group_clause
               type: (identifier)
               body: (suite
@@ -419,8 +430,13 @@ def outer():
                 (return_statement)
                 (while_statement
                   condition: (identifier)
-                  body: (suite (break_statement) (continue_statement))
-                  (else_clause body: (suite (break_statement))))
+                  body: (suite
+                    (break_statement)
+                    (continue_statement))
+                  (else_clause
+                    body: (suite
+                      (break_statement))))
                 (function_definition
                   name: (identifier)
-                  body: (suite (return_statement)))))))))))
+                  body: (suite
+                    (return_statement)))))))))))

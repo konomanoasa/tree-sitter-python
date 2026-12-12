@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createParser, editSource, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, editSource } from "./support/parser.js";
 
 function editHistory(source) {
   const parser = createParser();

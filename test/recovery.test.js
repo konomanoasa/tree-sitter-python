@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildParser, runTreeSitter } from "../scripts/tree-sitter.js";
-import { createParser, editSource, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, editSource } from "./support/parser.js";
 
 const before = "before = 0";
 const after = "after = 2";

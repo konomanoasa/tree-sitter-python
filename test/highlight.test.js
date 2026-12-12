@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import python from "@konomanoasa/tree-sitter-python";
 import Parser from "tree-sitter";
+import { root, runTreeSitter } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
 
 test("Soft keywords, method calls and formatted strings retain their contextual captures", () => {
@@ -212,4 +216,69 @@ test("Unicode escape leaves keep their escape capture next to replacement field 
     ["}", "punctuation.special"],
     ["'", "punctuation.delimiter"],
   ]);
+});
+
+test("the CLI validates capture names and renders match as an assignment target", () => {
+  using scratch = mkdtempDisposableSync(join(tmpdir(), "python-highlight-"));
+  const captures = join(scratch.path, "captures.txt");
+  const config = join(scratch.path, "config.json");
+  const { valid_captures } = JSON.parse(
+    readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
+  );
+  const names = Object.keys(valid_captures.highlights);
+  writeFileSync(captures, `${names.join("\n")}\n`);
+  const firstThemeColor = 17;
+  writeFileSync(
+    config,
+    JSON.stringify({
+      "parser-directories": [scratch.path],
+      theme: Object.fromEntries(
+        names.map((name, index) => [name, index + firstThemeColor]),
+      ),
+    }),
+  );
+  const result = runTreeSitter(
+    [
+      "highlight",
+      "--check",
+      "--grammar-path",
+      ".",
+      "--captures-path",
+      captures,
+      "--config-path",
+      config,
+      "--html",
+      "--layout",
+      "fragment",
+      "--style",
+      "classes",
+    ],
+    {
+      input: "match = 1\n",
+      env: { TREE_SITTER_LIBDIR: scratch.path, TREE_SITTER_DIR: scratch.path },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const code = result.stdout.match(/<pre><code>(.*?)<[/]code><[/]pre>/s);
+  assert.ok(code, result.stdout);
+  const spans = code[1].matchAll(
+    /<span class='([^']+)'>([^<]+)<[/]span>|([^<]+)/g,
+  );
+  assert.deepEqual(
+    Array.from(spans, ([, classes = "", text, plain]) => [
+      classes.replaceAll(" ", "."),
+      (text ?? plain)
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&amp;", "&"),
+    ]),
+    [
+      ["variable", "match"],
+      ["", " "],
+      ["operator", "="],
+      ["", " "],
+      ["number", "1"],
+    ],
+  );
 });
