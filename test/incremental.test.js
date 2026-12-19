@@ -334,6 +334,25 @@ test("Editing a continued comment or its leading indentation reassigns the state
   edit(4, 0, "", "# ");
 });
 
+test("raw prefix edits merge escape spelling with the surrounding string", () => {
+  const edit = editHistory('r"abc\\u0041def"');
+  const plain = edit(0, 0, "r", "");
+  assert.deepEqual(
+    plain.descendantsOfType("escape_digits").map((n) => n.text),
+    ["0041"],
+  );
+  const bytes = edit(0, 0, "", "b");
+  assert.deepEqual(
+    bytes.descendantsOfType("escape_sequence").map((n) => n.text),
+    ["\\u"],
+  );
+  const raw = edit(0, 0, "b", "r");
+  assert.deepEqual(
+    raw.descendantsOfType("string_content").map((n) => n.text),
+    ["abc\\u0041def"],
+  );
+});
+
 test("Editing a literal prefix switches between Unicode names, raw fields and bytes escapes", () => {
   const edit = editHistory("f'\\N{SPACE}{x}'");
   let previous = "f";
@@ -401,4 +420,23 @@ test("Editing a future import preamble reclassifies its position, module and fea
   edit(1, 15, "", ".tools");
   edit(1, 15, ".tools", "", true);
   edit(1, 23, "braces", "division");
+});
+
+test("Adding and removing the Barry future import changes inequality inside a later function", () => {
+  const directive = "from __future__ import barry_as_FLUFL\n";
+  const edit = editHistory("def unequal(a, b):\n    return a != b\n");
+  edit(0, 0, "", directive, true);
+  const enabled = edit(2, 13, "!=", "<>");
+  assert.equal(
+    enabled.descendantsOfType("comparison")[0]?.childForFieldName("operator")
+      ?.type,
+    "<>",
+  );
+  edit(0, 0, directive, "", true);
+  const disabled = edit(1, 13, "<>", "!=");
+  assert.equal(
+    disabled.descendantsOfType("comparison")[0]?.childForFieldName("operator")
+      ?.type,
+    "!=",
+  );
 });

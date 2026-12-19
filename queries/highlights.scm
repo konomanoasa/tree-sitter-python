@@ -17,9 +17,19 @@
 ] @punctuation.delimiter
 
 [
-  (escape_sequence)
+  (escape_sequence
+    !digits)
+  (escape_digits)
   (escaped_brace)
 ] @string.escape
+
+(escape_sequence
+  [
+    "\\"
+    "\\x"
+    "\\u"
+    "\\U"
+  ] @string.escape)
 
 [
   "True"
@@ -120,6 +130,7 @@
   ">="
   "=="
   "!="
+  "<>"
   "="
   ":="
   "+="

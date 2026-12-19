@@ -2744,6 +2744,10 @@
             "named": false
           },
           {
+            "type": "<>",
+            "named": false
+          },
+          {
             "type": "==",
             "named": false
           },
@@ -4457,6 +4461,22 @@
         "types": [
           {
             "type": "suite",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "escape_sequence",
+    "named": true,
+    "fields": {
+      "digits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "escape_digits",
             "named": true
           }
         ]
@@ -12212,6 +12232,10 @@
     "named": false
   },
   {
+    "type": "<>",
+    "named": false
+  },
+  {
     "type": "=",
     "named": false
   },
@@ -12264,7 +12288,23 @@
     "named": false
   },
   {
+    "type": "\\",
+    "named": false
+  },
+  {
     "type": "\\N",
+    "named": false
+  },
+  {
+    "type": "\\U",
+    "named": false
+  },
+  {
+    "type": "\\u",
+    "named": false
+  },
+  {
+    "type": "\\x",
     "named": false
   },
   {
@@ -12360,7 +12400,7 @@
     "named": false
   },
   {
-    "type": "escape_sequence",
+    "type": "escape_digits",
     "named": true
   },
   {

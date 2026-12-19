@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { buildParser, runTreeSitter } from "../scripts/tree-sitter.js";
+import { buildParser, createTreeSitter } from "../scripts/tree-sitter.js";
 import { snapshot } from "./support/cst.js";
 import { createParser, editSource } from "./support/parser.js";
 
@@ -214,14 +213,10 @@ test("A line resembling an assignment stays in the content of an unfinished trip
 });
 
 test("CLI recovery retains both neighbors around layout errors and a missing colon", () => {
-  using directory = mkdtempDisposableSync(join(tmpdir(), "python-recovery-"));
-  const library = join(
-    directory.path,
-    process.platform === "win32" ? "python.dll" : "python.so",
-  );
-  const query = join(directory.path, "assignments.scm");
-  const input = join(directory.path, "input.py");
-  buildParser(library);
+  using runner = createTreeSitter();
+  const library = buildParser(runner);
+  const query = join(runner.directory, "assignments.scm");
+  const input = join(runner.directory, "input.py");
   const language = ["--lib-path", library, "--lang-name", "python"];
   writeFileSync(
     query,
@@ -235,10 +230,10 @@ test("CLI recovery retains both neighbors around layout errors and a missing col
     "if ready\n    pass",
   ]) {
     writeFileSync(input, surround(statement));
-    const parsed = runTreeSitter(["parse", ...language, input]);
+    const parsed = runner.run(["parse", ...language, input]);
     assert.ifError(parsed.error);
     assert.equal(parsed.status, 1, parsed.stderr);
-    const captures = runTreeSitter([
+    const captures = runner.run([
       "query",
       ...language,
       "--captures",

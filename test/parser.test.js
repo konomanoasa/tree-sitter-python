@@ -258,6 +258,29 @@ test("Future imports retain the module, normalized feature spellings and aliases
   assert.equal(items.at(-1)?.childForFieldName("alias")?.text, "enabled");
 });
 
+test("Only the imported Barry feature switches inequality in replacement fields", () => {
+  const parser = createParser();
+  for (const [preamble, operator] of [
+    ["", "!="],
+    [
+      "from __ｆｕｔｕｒｅ__ import ｂａｒｒｙ_as_FLUFL as alternate\nfrom __future__ import division",
+      "<>",
+    ],
+    ["from __future__ import annotations as barry_as_FLUFL", "!="],
+    ["from .__future__ import barry_as_FLUFL", "!="],
+    ["from __future__.tools import barry_as_FLUFL", "!="],
+  ]) {
+    for (const spelling of ["!=", "<>"]) {
+      const source = `${preamble}\nf"{x ${spelling} y!r}"`;
+      assert.equal(
+        parser.parse(source).rootNode.hasError,
+        spelling !== operator,
+        source,
+      );
+    }
+  }
+});
+
 test("Only a module docstring and preceding future statements may precede a future import", () => {
   const parser = createParser();
   const statement = "from __future__ import annotations";

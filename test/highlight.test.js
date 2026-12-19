@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import python from "@konomanoasa/tree-sitter-python";
 import Parser from "tree-sitter";
-import { root, runTreeSitter } from "../scripts/tree-sitter.js";
+import { createTreeSitter, root } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
 
 test("Soft keywords, method calls and formatted strings retain their contextual captures", () => {
@@ -52,7 +51,8 @@ test("Soft keywords, method calls and formatted strings retain their contextual 
     ["=", "operator"],
     [" "],
     ["'", "punctuation.delimiter"],
-    ["\\xFF", "string.escape"],
+    ["\\x", "string.escape"],
+    ["FF", "string.escape"],
     ["'", "punctuation.delimiter"],
     ["  "],
     ["# note", "comment"],
@@ -173,6 +173,19 @@ test("Loop headers and membership comparisons distinguish each in keyword", () =
   }
 });
 
+test("Both inequality spellings receive the operator capture", () => {
+  for (const [preamble, operator] of [
+    ["", "!="],
+    ["from __future__ import barry_as_FLUFL\n", "<>"],
+  ]) {
+    const captures = leafCaptures(`${preamble}x ${operator} y`);
+    assert.deepEqual(
+      captures.filter(([text]) => text === operator),
+      [[operator, "operator"]],
+    );
+  }
+});
+
 test("Numeric captures cover each prefix, digit run, separator, exponent and imaginary unit", () => {
   assert.deepEqual(leafCaptures("-0X_CA_FE + .5E-2_0 + 3e+4J"), [
     ["-", "operator"],
@@ -198,6 +211,28 @@ test("Numeric captures cover each prefix, digit run, separator, exponent and ima
   ]);
 });
 
+test("numeric escape arguments stop before ordinary digits and field delimiters", () => {
+  assert.deepEqual(leafCaptures("f'\\1012\\x414\\u0041{x:\\U00000041}'"), [
+    ["f", "string"],
+    ["'", "punctuation.delimiter"],
+    ["\\", "string.escape"],
+    ["101", "string.escape"],
+    ["2", "string"],
+    ["\\x", "string.escape"],
+    ["41", "string.escape"],
+    ["4", "string"],
+    ["\\u", "string.escape"],
+    ["0041", "string.escape"],
+    ["{", "punctuation.special"],
+    ["x", "variable"],
+    [":", "punctuation.delimiter"],
+    ["\\U", "string.escape"],
+    ["00000041", "string.escape"],
+    ["}", "punctuation.special"],
+    ["'", "punctuation.delimiter"],
+  ]);
+});
+
 test("Unicode escape leaves keep their escape capture next to replacement field braces", () => {
   assert.deepEqual(leafCaptures("f'\\N{LINE FEED}{x:\\N{SPACE}}'"), [
     ["f", "string"],
@@ -219,9 +254,9 @@ test("Unicode escape leaves keep their escape capture next to replacement field 
 });
 
 test("the CLI validates capture names and renders match as an assignment target", () => {
-  using scratch = mkdtempDisposableSync(join(tmpdir(), "python-highlight-"));
-  const captures = join(scratch.path, "captures.txt");
-  const config = join(scratch.path, "config.json");
+  using runner = createTreeSitter();
+  const captures = join(runner.directory, "captures.txt");
+  const config = join(runner.directory, "highlight.json");
   const { valid_captures } = JSON.parse(
     readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
   );
@@ -231,13 +266,13 @@ test("the CLI validates capture names and renders match as an assignment target"
   writeFileSync(
     config,
     JSON.stringify({
-      "parser-directories": [scratch.path],
+      "parser-directories": [runner.directory],
       theme: Object.fromEntries(
         names.map((name, index) => [name, index + firstThemeColor]),
       ),
     }),
   );
-  const result = runTreeSitter(
+  const result = runner.run(
     [
       "highlight",
       "--check",
@@ -255,7 +290,6 @@ test("the CLI validates capture names and renders match as an assignment target"
     ],
     {
       input: "match = 1\n",
-      env: { TREE_SITTER_LIBDIR: scratch.path, TREE_SITTER_DIR: scratch.path },
     },
   );
   assert.ifError(result.error);

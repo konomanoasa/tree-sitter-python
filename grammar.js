@@ -373,7 +373,11 @@ export default grammar({
     $.string_open,
     $.string_close,
     $.string_content,
-    $.escape_sequence,
+    $._simple_escape,
+    $._octal_escape,
+    $._hex_escape,
+    $._short_escape,
+    $._long_escape,
     $._named_escape_start,
     $._named_escape_open,
     $.unicode_name,
@@ -384,6 +388,8 @@ export default grammar({
     $._conversion_start,
     $._format_colon,
     $._expression_colon,
+    $._not_equal_end,
+    $._barry_not_equal_end,
     $._lazy_import,
     $._ordinary_module_start,
     $._future_module_start,
@@ -518,7 +524,8 @@ export default grammar({
               "operator",
               choice(
                 "==",
-                "!=",
+                seq("!=", $._not_equal_end),
+                seq("<>", $._barry_not_equal_end),
                 "<",
                 "<=",
                 ">",
@@ -1188,6 +1195,14 @@ export default grammar({
       ),
     formatted_string: ($) => interpolated($, $._format_prefix),
     template_string: ($) => interpolated($, $._template_prefix),
+    escape_sequence: ($) =>
+      choice(
+        $._simple_escape,
+        numericEscape($, $._octal_escape, "\\", /[0-7]{1,3}/),
+        numericEscape($, $._hex_escape, "\\x", /[0-9a-fA-F]{2}/),
+        numericEscape($, $._short_escape, "\\u", /[0-9a-fA-F]{4}/),
+        numericEscape($, $._long_escape, "\\U", /[0-9a-fA-F]{8}/),
+      ),
     named_unicode_escape: ($) =>
       seq(
         alias($._named_escape_start, "\\N"),
@@ -1228,3 +1243,10 @@ export default grammar({
       seq($.comment_marker, optional($.comment_content), $._comment_end),
   },
 });
+
+function numericEscape($, start, marker, digits) {
+  return seq(
+    alias(start, marker),
+    field("digits", alias(token.immediate(digits), $.escape_digits)),
+  );
+}

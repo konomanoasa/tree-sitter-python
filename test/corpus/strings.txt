@@ -184,6 +184,27 @@ t'{not!r}'
 
 
 ==================
+Raw backslashes and interior quote runs remain in contiguous text
+:cst
+==================
+r"abc\ndef"
+"""a""b'c"""
+---
+
+0:0  - 1:12   file
+0:0  - 0:11     expression_statement
+0:0  - 0:11       string_literal
+0:0  - 0:1          string_prefix `r`
+0:1  - 0:2          string_open `\"`
+0:2  - 0:10         string_content `abc\\ndef`
+0:10 - 0:11         string_close `\"`
+1:0  - 1:12     expression_statement
+1:0  - 1:12       string_literal
+1:0  - 1:3          string_open `\"\"\"`
+1:3  - 1:9          string_content `a\"\"b'c`
+1:9  - 1:12         string_close `\"\"\"`
+
+==================
 A single quote in a triple-quoted format spec remains part of the format text
 ==================
 f'''{x:'>8}'''
@@ -197,7 +218,6 @@ f'''{x:'>8}'''
       (replacement_field
         value: (identifier)
         (format_spec
-          (format_text)
           (format_text)))
       (string_close))))
 
@@ -216,7 +236,7 @@ f'{x!'':3}'
 ---
 
 ==================
-A raw bytes literal preserves a backslash while a bytes escape has its own leaf
+A raw bytes literal preserves a backslash while a bytes escape has an argument
 ==================
 rb'\n' b'\x41'
 ---
@@ -228,12 +248,12 @@ rb'\n' b'\x41'
         (string_prefix)
         (string_open)
         (string_content)
-        (string_content)
         (string_close))
       (bytes_literal
         (string_prefix)
         (string_open)
-        (escape_sequence)
+        (escape_sequence
+          digits: (escape_digits))
         (string_close)))))
 
 ==================

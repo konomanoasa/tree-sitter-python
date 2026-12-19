@@ -1002,8 +1002,30 @@
                       "value": "=="
                     },
                     {
-                      "type": "STRING",
-                      "value": "!="
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "!="
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_not_equal_end"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "<>"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_barry_not_equal_end"
+                        }
+                      ]
                     },
                     {
                       "type": "STRING",
@@ -8946,6 +8968,135 @@
         }
       ]
     },
+    "escape_sequence": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_simple_escape"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_octal_escape"
+              },
+              "named": false,
+              "value": "\\"
+            },
+            {
+              "type": "FIELD",
+              "name": "digits",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "IMMEDIATE_TOKEN",
+                  "content": {
+                    "type": "PATTERN",
+                    "value": "[0-7]{1,3}"
+                  }
+                },
+                "named": true,
+                "value": "escape_digits"
+              }
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_hex_escape"
+              },
+              "named": false,
+              "value": "\\x"
+            },
+            {
+              "type": "FIELD",
+              "name": "digits",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "IMMEDIATE_TOKEN",
+                  "content": {
+                    "type": "PATTERN",
+                    "value": "[0-9a-fA-F]{2}"
+                  }
+                },
+                "named": true,
+                "value": "escape_digits"
+              }
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_short_escape"
+              },
+              "named": false,
+              "value": "\\u"
+            },
+            {
+              "type": "FIELD",
+              "name": "digits",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "IMMEDIATE_TOKEN",
+                  "content": {
+                    "type": "PATTERN",
+                    "value": "[0-9a-fA-F]{4}"
+                  }
+                },
+                "named": true,
+                "value": "escape_digits"
+              }
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_long_escape"
+              },
+              "named": false,
+              "value": "\\U"
+            },
+            {
+              "type": "FIELD",
+              "name": "digits",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "IMMEDIATE_TOKEN",
+                  "content": {
+                    "type": "PATTERN",
+                    "value": "[0-9a-fA-F]{8}"
+                  }
+                },
+                "named": true,
+                "value": "escape_digits"
+              }
+            }
+          ]
+        }
+      ]
+    },
     "named_unicode_escape": {
       "type": "SEQ",
       "members": [
@@ -10723,7 +10874,23 @@
     },
     {
       "type": "SYMBOL",
-      "name": "escape_sequence"
+      "name": "_simple_escape"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_octal_escape"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_hex_escape"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_short_escape"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_long_escape"
     },
     {
       "type": "SYMBOL",
@@ -10764,6 +10931,14 @@
     {
       "type": "SYMBOL",
       "name": "_expression_colon"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_not_equal_end"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_barry_not_equal_end"
     },
     {
       "type": "SYMBOL",

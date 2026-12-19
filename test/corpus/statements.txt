@@ -396,6 +396,27 @@ pass
   (pass_statement))
 
 ==================
+A Barry future import enables angle-bracket inequality after a semicolon
+==================
+from __future__ import (barry_as_FLUFL as alternate, annotations); a <> b <= c
+---
+
+(file
+  (from_import_statement
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier)
+      alias: (identifier))
+    (from_import_item
+      name: (identifier)))
+  (expression_statement
+    (comparison
+      left: (identifier)
+      right: (identifier)
+      right: (identifier))))
+
+==================
 Control transfers retain their enclosing suites across an except* boundary
 ==================
 def outer():

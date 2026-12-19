@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { buildParser, runTreeSitter } from "../scripts/tree-sitter.js";
+import { buildParser, createTreeSitter } from "../scripts/tree-sitter.js";
 
-const directory = mkdtempSync(join(tmpdir(), "python-cst-"));
-const library = join(
-  directory,
-  process.platform === "win32" ? "python.dll" : "python.so",
-);
-before(() => buildParser(library));
-after(() => rmSync(directory, { recursive: true, force: true }));
+const runner = createTreeSitter();
+after(() => runner.close());
+
+let library;
+before(() => {
+  library = buildParser(runner);
+});
 
 function parse(input, edits = [], expectedStatus = 0) {
-  const result = runTreeSitter(
+  const result = runner.run(
     ["parse", "--lib-path", library, "--lang-name", "python", ...edits],
     { input },
   );
