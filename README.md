@@ -6,7 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-python)](https://pypi.org/project/konomanoasa-tree-sitter-python/)
 
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
-Python 3.15.2.
+Python 3.15.3.
 
 ## Installation
 
@@ -23,7 +23,7 @@ npm test
 
 ## Specification
 
-[The Python Language Reference, Python 3.15](https://docs.python.org/3.15/reference/index.html)
+[The Python Language Reference 3.15](https://docs.python.org/3.15/reference/index.html)
 
 ## Licenses
 
