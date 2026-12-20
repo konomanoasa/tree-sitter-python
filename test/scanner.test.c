@@ -195,9 +195,12 @@ static void literal_tokens_respect_the_requested_symbols(void) {
   assert(scan(&scanner, "\\n", TOK_SIMPLE_ESCAPE, 2));
   assert(scan(&scanner, "\\1012", TOK_OCTAL_ESCAPE, 1));
   assert(scan(&scanner, "\\x41A", TOK_HEX_ESCAPE, 2));
+  assert(scan(&scanner, "41A", TOK_HEX_ESCAPE_DIGITS, 2));
   assert(scan(&scanner, "\\u0041", TOK_SHORT_ESCAPE, 2));
+  assert(scan(&scanner, "0041", TOK_SHORT_ESCAPE_DIGITS, 4));
   assert(scan(&scanner, "\\U0010ffff", TOK_LONG_ESCAPE, 2));
-  assert(!scan(&scanner, "\\U00110000", TOK_LONG_ESCAPE, 0));
+  assert(scan(&scanner, "0010ffff", TOK_LONG_ESCAPE_DIGITS, 8));
+  assert(!scan(&scanner, "00110000", TOK_LONG_ESCAPE_DIGITS, 0));
   assert(!scan(&scanner, "{{", TOK_FIELD_OPEN, 0));
   assert(scan(&scanner, "{{", TOK_ESCAPED_BRACE, 2));
   assert(scan(&scanner, "'", TOK_STRING_CLOSE, 1));

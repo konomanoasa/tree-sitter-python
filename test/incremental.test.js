@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { snapshot } from "./support/cst.js";
 import { createParser, editSource } from "./support/parser.js";
 
-function editHistory(source) {
+function editHistory(source, options = {}) {
   const parser = createParser();
-  let tree = parser.parse(source);
+  let tree = parser.parse(source, null, options);
   return (row, column, removed, inserted, expectRecovery = false) => {
     source = editSource(tree, source, row, column, removed, inserted);
-    tree = parser.parse(source, tree);
+    tree = parser.parse(source, tree, options);
     const fresh = createParser().parse(source).rootNode;
     assert.equal(fresh.hasError, expectRecovery, source);
     assert.equal(tree.rootNode.hasError, expectRecovery, source);
@@ -139,6 +139,23 @@ test("Moving the header colon distinguishes a walrus condition from a damaged su
 
 test("Repairing a surrogate pair in a template string restores its source range", () => {
   repair('t"}}\ud83d', "\ude00", "x", '"');
+});
+
+test("Joining and separating a keyword and a split UTF-16 pair updates the word boundary", () => {
+  const options = { bufferSize: 2 };
+  const conjunction = editHistory("x = a and 𝐱", options);
+  conjunction(0, 9, " ", "", true);
+  conjunction(0, 9, "", " ");
+
+  const comparison = editHistory("x = a is not 𝐱", options);
+  for (const [remove, insert, right] of [
+    [" ", "", "not𝐱"],
+    ["", " ", "𝐱"],
+  ]) {
+    const root = comparison(0, 12, remove, insert);
+    const [owner] = root.descendantsOfType("comparison");
+    assert.equal(owner.childForFieldName("right")?.text, right);
+  }
 });
 
 test("Restoring a deleted attribute name restores its fields and dot", () => {

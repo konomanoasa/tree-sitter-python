@@ -153,6 +153,37 @@ test("Stars and equals use their owner in imports, exception groups, patterns an
   );
 });
 
+test("Generator returns, loop transfers and type parameters use their declaration context", () => {
+  const source = [
+    "def items[T](xs):",
+    "    for x in xs:",
+    "        if x: continue",
+    "        break",
+    "    yield from xs",
+    "async def f(): return await g()",
+  ].join("\n");
+  assert.deepEqual(
+    leafCaptures(source).filter(
+      ([, name]) => name.startsWith("keyword") || name === "type.definition",
+    ),
+    [
+      ["def", "keyword.function"],
+      ["T", "type.definition"],
+      ["for", "keyword.repeat"],
+      ["in", "keyword.repeat"],
+      ["if", "keyword.conditional"],
+      ["continue", "keyword"],
+      ["break", "keyword"],
+      ["yield", "keyword.return"],
+      ["from", "keyword.return"],
+      ["async", "keyword.coroutine"],
+      ["def", "keyword.function"],
+      ["return", "keyword.return"],
+      ["await", "keyword.coroutine"],
+    ],
+  );
+});
+
 test("Loop headers and membership comparisons distinguish each in keyword", () => {
   const source =
     "for xs in groups:\n    [x for x in xs if x in allowed and x not in excluded]";

@@ -1,10 +1,3 @@
-import {
-  identifierContinue,
-  identifierLetter,
-  identifierStart,
-} from "./unicode/characters.js";
-import { characterClass } from "./unicode/ranges.js";
-
 function headerBody($, inTry = false) {
   return seq(
     ":",
@@ -12,48 +5,27 @@ function headerBody($, inTry = false) {
   );
 }
 
-function identifierPatterns() {
-  const start = characterClass(identifierStart);
-  const rest = characterClass(identifierContinue);
-  const constants = ["False", "None", "True"];
-  // Keyword extraction needs the ASCII spellings.
-  const complete = [...constants];
-  const continuing = [];
-  const initials = [];
-  let debug;
-  for (const name of ["__debug__", ...constants]) {
-    let prefix = "";
-    for (const letter of name) {
-      const expected = identifierLetter(letter, !prefix);
-      if (prefix) {
-        complete.push(prefix);
-        continuing.push(`${prefix}[${rest}--${expected}]`);
-      } else initials.push(expected);
-      prefix += expected;
-    }
-    continuing.push(prefix + rest);
-    if (name === "__debug__") debug = new RustRegex(prefix);
-  }
-  continuing.push(`[${start}--[${initials.join("")}]]`);
-  return {
-    ordinary: new RustRegex(
-      `(?:${continuing.join("|")})${rest}*|${complete.join("|")}`,
-    ),
-    debug,
-  };
-}
-
-const namePatterns = identifierPatterns();
+const hardKeywords =
+  "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(
+    " ",
+  );
+const softKeywords = ["case", "match", "type"];
+const keywords = [...hardKeywords, ...softKeywords];
+const keywordToken = ($, word) => $[`_keyword_${word}`];
+const keyword = ($, word, name = word) => alias(keywordToken($, word), name);
+const softNames = ($) =>
+  softKeywords.map((word) => keyword($, word, $.identifier));
 const debugName = ($) => alias($._debug_identifier, $.identifier);
 const readName = ($) => choice($._binding_name, debugName($));
 const moduleName = ($) =>
   choice($.dotted_name, alias($._debug_module, $.dotted_name));
 
+const rename = ($) => seq(keyword($, "as"), field("alias", $._binding_name));
+
 function importItem($, ordinary, debug) {
-  const rename = seq("as", field("alias", $._binding_name));
   return choice(
-    seq(field("name", ordinary), optional(rename)),
-    seq(field("name", debug), rename),
+    seq(field("name", ordinary), optional(rename($))),
+    seq(field("name", debug), rename($)),
   );
 }
 
@@ -191,6 +163,13 @@ function interpolated($, prefix) {
   );
 }
 
+function numericEscape($, start, marker, digits) {
+  return seq(
+    alias(start, marker),
+    field("digits", alias(digits, $.escape_digits)),
+  );
+}
+
 function comprehension($, wrap, body) {
   return wrap($, seq(field("body", body), $._clauses));
 }
@@ -312,7 +291,7 @@ function patternRules(kind) {
     [`_${kind}_as_pattern`]: ($) =>
       seq(
         field("pattern", choice(or($), rule($, "closed_pattern"))),
-        "as",
+        keyword($, "as"),
         field("target", $.capture_pattern),
       ),
     [`_${kind}_pattern`]: ($) =>
@@ -325,22 +304,14 @@ function patternRules(kind) {
   };
 }
 
-const hardKeywords =
-  "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(
-    " ",
-  );
-const softNames = ($) =>
-  ["match", "case", "type", "lazy"].map((name) => alias(name, $.identifier));
-
 export default grammar({
   name: "python",
-  word: ($) => $.identifier,
-  reserved: {
-    global: (_) => hardKeywords,
-    capture: (_) => [...hardKeywords, "_"],
-  },
   extras: ($) => [$._space, $.comment, $.line_continuation],
   externals: ($) => [
+    $.identifier,
+    $._debug_identifier,
+    $._underscore,
+    ...keywords.map((word) => keywordToken($, word)),
     $._line_start,
     $._indent,
     $._try_suite_start,
@@ -378,6 +349,9 @@ export default grammar({
     $._hex_escape,
     $._short_escape,
     $._long_escape,
+    $._hex_escape_digits,
+    $._short_escape_digits,
+    $._long_escape_digits,
     $._named_escape_start,
     $._named_escape_open,
     $.unicode_name,
@@ -386,6 +360,7 @@ export default grammar({
     $._field_open,
     $._field_close,
     $._conversion_start,
+    $.conversion_name,
     $._format_colon,
     $._expression_colon,
     $._not_equal_end,
@@ -453,23 +428,22 @@ export default grammar({
     _simple_line: ($) =>
       seq($._simple, repeat(seq(";", $._simple)), optional(";"), $._newline),
     expression_statement: ($) => $._expressions,
-    pass_statement: (_) => "pass",
     assignment: ($) =>
       seq(repeat1(seq(field("target", $._targets), "=")), $._assignment_value),
     _assignment_value: ($) =>
       field("value", choice($._expressions, $.yield_expression)),
     if_statement: ($) =>
       seq(
-        "if",
+        keyword($, "if"),
         $._condition_header,
         field("body", $.suite),
         repeat(seq($._line_start, $.elif_clause)),
         elsePart($),
       ),
     elif_clause: ($) =>
-      seq("elif", $._condition_header, field("body", $.suite)),
+      seq(keyword($, "elif"), $._condition_header, field("body", $.suite)),
     _condition_header: ($) => seq(field("condition", $._named_expression), ":"),
-    else_clause: ($) => seq("else", headerBody($)),
+    else_clause: ($) => seq(keyword($, "else"), headerBody($)),
     suite: ($) =>
       choice($._simple_line, seq($._newline, $._indent, $._suite_statements)),
     _try_suite: ($) =>
@@ -481,9 +455,8 @@ export default grammar({
     parenthesized_expression: ($) =>
       parens($, choice($._named_expression, $.yield_expression)),
     _binding_name: ($) =>
-      choice($.identifier, alias("_", $.identifier), ...softNames($)),
-    _capture_name: ($) =>
-      choice(reserved("capture", $.identifier), ...softNames($)),
+      choice($.identifier, alias($._underscore, $.identifier), ...softNames($)),
+    _capture_name: ($) => choice($.identifier, ...softNames($)),
     _expression: ($) =>
       choice($._or, $.conditional_expression, $.lambda_expression),
     _named_expression: ($) => choice($.assignment_expression, $._expression),
@@ -496,25 +469,26 @@ export default grammar({
     conditional_expression: ($) =>
       seq(
         field("consequence", $._or),
-        "if",
+        keyword($, "if"),
         field("condition", $._or),
-        "else",
+        keyword($, "else"),
         field("alternative", $._expression),
       ),
     lambda_expression: ($) =>
       seq(
-        "lambda",
+        keyword($, "lambda"),
         optional(field("parameters", $.lambda_parameters)),
         expressionColon($),
         field("body", $._expression),
       ),
 
     _or: ($) => choice($._and, operation($, "_or_pair")),
-    _or_pair: ($) => binaryPair($._or, "or", $._and),
+    _or_pair: ($) => binaryPair($._or, keyword($, "or"), $._and),
     _and: ($) => choice($._not, operation($, "_and_pair")),
-    _and_pair: ($) => binaryPair($._and, "and", $._not),
+    _and_pair: ($) => binaryPair($._and, keyword($, "and"), $._not),
     _not: ($) => choice(operation($, "_negation"), $.comparison, $._bit_or),
-    _negation: ($) => seq(field("operator", "not"), field("operand", $._not)),
+    _negation: ($) =>
+      seq(field("operator", keyword($, "not")), field("operand", $._not)),
     comparison: ($) =>
       seq(
         field("left", $._bit_or),
@@ -530,10 +504,10 @@ export default grammar({
                 "<=",
                 ">",
                 ">=",
-                "in",
-                "is",
-                seq("is", "not"),
-                seq("not", "in"),
+                keyword($, "in"),
+                keyword($, "is"),
+                seq(keyword($, "is"), keyword($, "not")),
+                seq(keyword($, "not"), keyword($, "in")),
               ),
             ),
             field("right", $._bit_or),
@@ -550,7 +524,8 @@ export default grammar({
     _power: ($) => choice(operation($, "_power_pair"), $._await_primary),
     _power_pair: ($) => binaryPair($._await_primary, "**", $._factor),
     _await_primary: ($) => choice($._primary, $.await_expression),
-    await_expression: ($) => seq("await", field("operand", $._primary)),
+    await_expression: ($) =>
+      seq(keyword($, "await"), field("operand", $._primary)),
     _primary: ($) =>
       choice(
         $._atom,
@@ -631,7 +606,7 @@ export default grammar({
         $.imaginary,
         $._strings,
         $.boolean,
-        $.none,
+        keyword($, "None", $.none),
         $.ellipsis,
         $.set,
         $.dictionary,
@@ -640,8 +615,7 @@ export default grammar({
         $.set_comprehension,
         $.dictionary_comprehension,
       ),
-    boolean: (_) => choice("True", "False"),
-    none: (_) => "None",
+    boolean: ($) => choice(keyword($, "True"), keyword($, "False")),
     ellipsis: (_) => "...",
     integer: ($) =>
       choice(
@@ -699,8 +673,6 @@ export default grammar({
         optional(choice("+", "-")),
         $._digitpart,
       ),
-    identifier: (_) => namePatterns.ordinary,
-    _debug_identifier: (_) => namePatterns.debug,
     _star_named_expression: ($) =>
       choice($.starred_expression, $._named_expression),
     _star_expression: ($) => choice($.starred_expression, $._expression),
@@ -750,13 +722,13 @@ export default grammar({
     _clauses: ($) => repeat1(seq($.for_clause, repeat($.if_clause))),
     for_clause: ($) =>
       seq(
-        optional("async"),
-        "for",
+        optional(keyword($, "async")),
+        keyword($, "for"),
         $._for_target,
-        "in",
+        keyword($, "in"),
         field("iterable", $._or),
       ),
-    if_clause: ($) => seq("if", field("condition", $._or)),
+    if_clause: ($) => seq(keyword($, "if"), field("condition", $._or)),
 
     _single_target: ($) =>
       choice(
@@ -789,8 +761,10 @@ export default grammar({
     target_list: ($) => $._target_sequence,
     yield_expression: ($) =>
       seq(
-        "yield",
-        optional(choice(seq("from", $._expression), $._expressions)),
+        keyword($, "yield"),
+        optional(
+          choice(seq(keyword($, "from"), $._expression), $._expressions),
+        ),
       ),
     _statement: ($) => choice($._simple_line, $._compound),
     _compound: ($) =>
@@ -811,9 +785,9 @@ export default grammar({
         $.annotated_assignment,
         $.augmented_assignment,
         $.expression_statement,
-        $.pass_statement,
-        $.break_statement,
-        $.continue_statement,
+        keyword($, "pass", $.pass_statement),
+        keyword($, "break", $.break_statement),
+        keyword($, "continue", $.continue_statement),
         $.return_statement,
         $.yield_statement,
         $.raise_statement,
@@ -841,50 +815,54 @@ export default grammar({
         ),
         $._assignment_value,
       ),
-    break_statement: (_) => "break",
-    continue_statement: (_) => "continue",
     return_statement: ($) =>
-      seq("return", optional(field("value", $._expressions))),
+      seq(keyword($, "return"), optional(field("value", $._expressions))),
     yield_statement: ($) => $.yield_expression,
     raise_statement: ($) =>
       seq(
-        "raise",
+        keyword($, "raise"),
         optional(
           seq(
             field("exception", $._expression),
-            optional(seq("from", field("cause", $._expression))),
+            optional(seq(keyword($, "from"), field("cause", $._expression))),
           ),
         ),
       ),
     assert_statement: ($) =>
       seq(
-        "assert",
+        keyword($, "assert"),
         field("condition", $._expression),
         optional(seq(",", field("message", $._expression))),
       ),
-    delete_statement: ($) => seq("del", commaList($._delete_target)),
+    delete_statement: ($) =>
+      seq(keyword($, "del"), commaList($._delete_target)),
     _delete_target: ($) =>
       choice($._binding_name, $.attribute, $.subscript, $.deletion_group),
     deletion_group: ($) => {
       const targets = optional(commaList($._delete_target));
       return choice(parens($, targets), brackets($, targets));
     },
-    global_statement: ($) => seq("global", separated(readName($))),
-    nonlocal_statement: ($) => seq("nonlocal", separated(readName($))),
+    global_statement: ($) => seq(keyword($, "global"), separated(readName($))),
+    nonlocal_statement: ($) =>
+      seq(keyword($, "nonlocal"), separated(readName($))),
     dotted_name: ($) => seq($._binding_name, repeat(seq(".", readName($)))),
     _debug_module: ($) => seq(debugName($), repeat(seq(".", readName($)))),
     import_item: ($) =>
       importItem($, $.dotted_name, alias($._debug_module, $.dotted_name)),
     from_import_item: ($) => importItem($, $._binding_name, debugName($)),
     import_statement: ($) =>
-      seq(optional($._import_modifier), "import", separated($.import_item)),
+      seq(
+        optional($._import_modifier),
+        keyword($, "import"),
+        separated($.import_item),
+      ),
     from_import_statement: ($) =>
       seq(
         optional($._import_modifier),
-        "from",
+        keyword($, "from"),
         $._ordinary_module_start,
         field("module", choice(moduleName($), $.relative_module)),
-        "import",
+        keyword($, "import"),
         choice(
           "*",
           separated($.from_import_item),
@@ -894,24 +872,24 @@ export default grammar({
     _future_statement: ($) => {
       const item = alias($._future_item, $.from_import_item);
       return seq(
-        "from",
+        keyword($, "from"),
         $._future_module_start,
         field("module", $.dotted_name),
-        "import",
+        keyword($, "import"),
         choice(separated(item), parens($, commaList(item))),
       );
     },
     _future_item: ($) =>
       seq(
         field("name", alias($._future_feature, $.identifier)),
-        optional(seq("as", field("alias", $._binding_name))),
+        optional(rename($)),
       ),
     _import_modifier: ($) => alias($._lazy_import, "lazy"),
     relative_module: ($) =>
       seq(repeat1(choice(".", "...")), optional(moduleName($))),
     type_alias_statement: ($) =>
       seq(
-        "type",
+        keyword($, "type"),
         field("name", $._binding_name),
         optional($.type_parameters),
         "=",
@@ -931,21 +909,26 @@ export default grammar({
     _type_parameter: ($) => typeParameter($, false),
     _default_type_parameter: ($) => typeParameter($, true),
     while_statement: ($) =>
-      seq("while", $._condition_header, field("body", $.suite), elsePart($)),
+      seq(
+        keyword($, "while"),
+        $._condition_header,
+        field("body", $.suite),
+        elsePart($),
+      ),
     for_statement: ($) =>
       seq(
-        optional("async"),
-        "for",
+        optional(keyword($, "async")),
+        keyword($, "for"),
         $._for_target,
-        "in",
+        keyword($, "in"),
         field("iterable", $._expressions),
         headerBody($),
         elsePart($),
       ),
     with_statement: ($) =>
       seq(
-        optional("async"),
-        "with",
+        optional(keyword($, "async")),
+        keyword($, "with"),
         choice(
           prec.dynamic(1, parens($, commaList($.with_item))),
           separated($.with_item),
@@ -955,11 +938,11 @@ export default grammar({
     with_item: ($) =>
       seq(
         field("value", $._expression),
-        optional(seq("as", field("target", $._target))),
+        optional(seq(keyword($, "as"), field("target", $._target))),
       ),
     try_statement: ($) =>
       seq(
-        "try",
+        keyword($, "try"),
         headerBody($, true),
         choice(
           seq($._line_start, $.finally_clause),
@@ -979,22 +962,28 @@ export default grammar({
           ),
         ),
       ),
-    finally_clause: ($) => seq("finally", headerBody($, true)),
-    _try_else_clause: ($) => seq("else", headerBody($, true)),
-    default_except_clause: ($) => seq("except", headerBody($, true)),
-    except_clause: ($) => seq("except", $._exception_spec, headerBody($, true)),
+    finally_clause: ($) => seq(keyword($, "finally"), headerBody($, true)),
+    _try_else_clause: ($) => seq(keyword($, "else"), headerBody($, true)),
+    default_except_clause: ($) =>
+      seq(keyword($, "except"), headerBody($, true)),
+    except_clause: ($) =>
+      seq(keyword($, "except"), $._exception_spec, headerBody($, true)),
     except_group_clause: ($) =>
-      seq("except", "*", $._exception_spec, headerBody($, true)),
+      seq(keyword($, "except"), "*", $._exception_spec, headerBody($, true)),
     _exception_spec: ($) =>
       choice(
         commaList(field("type", $._expression)),
-        seq(field("type", $._expression), "as", field("name", $._binding_name)),
+        seq(
+          field("type", $._expression),
+          keyword($, "as"),
+          field("name", $._binding_name),
+        ),
       ),
     function_definition: ($) => seq($._function_header, field("body", $.suite)),
     _function_header: ($) =>
       seq(
-        optional("async"),
-        "def",
+        optional(keyword($, "async")),
+        keyword($, "def"),
         field("name", $._binding_name),
         optional($.type_parameters),
         parens($, optional(field("parameters", $.parameters))),
@@ -1004,7 +993,7 @@ export default grammar({
     _return_annotation: ($) => seq("->", field("return_type", $._expression)),
     class_definition: ($) =>
       seq(
-        "class",
+        keyword($, "class"),
         field("name", $._binding_name),
         optional($.type_parameters),
         optional(field("bases", $.argument_list)),
@@ -1019,7 +1008,7 @@ export default grammar({
     match_statement: ($) => seq($._match_start, $._case_list, $._dedent),
     _match_start: ($) =>
       seq(
-        "match",
+        keyword($, "match"),
         field("subject", choice($._named_expression, $.subject_list)),
         ":",
         $._newline,
@@ -1040,7 +1029,7 @@ export default grammar({
     subject_list: ($) => $._tuple_items,
     _refutable_case: ($) =>
       seq(
-        "case",
+        keyword($, "case"),
         choice(
           seq(
             field(
@@ -1054,8 +1043,12 @@ export default grammar({
         headerBody($),
       ),
     _irrefutable_case: ($) =>
-      seq("case", field("pattern", $._irrefutable_pattern), headerBody($)),
-    _guard: ($) => seq("if", field("guard", $._named_expression)),
+      seq(
+        keyword($, "case"),
+        field("pattern", $._irrefutable_pattern),
+        headerBody($),
+      ),
+    _guard: ($) => seq(keyword($, "if"), field("guard", $._named_expression)),
     _refutable_closed_pattern: ($) =>
       choice(
         $.literal_pattern,
@@ -1085,11 +1078,11 @@ export default grammar({
     ...patternRules("irrefutable"),
     _pattern: ($) => choice($._refutable_pattern, $._irrefutable_pattern),
     capture_pattern: ($) => $._capture_name,
-    wildcard_pattern: (_) => "_",
+    wildcard_pattern: ($) => alias($._underscore, "_"),
     literal_pattern: ($) =>
       choice(
         $.boolean,
-        $.none,
+        keyword($, "None", $.none),
         $.string_literal,
         $.bytes_literal,
         $.pattern_strings,
@@ -1198,10 +1191,10 @@ export default grammar({
     escape_sequence: ($) =>
       choice(
         $._simple_escape,
-        numericEscape($, $._octal_escape, "\\", /[0-7]{1,3}/),
-        numericEscape($, $._hex_escape, "\\x", /[0-9a-fA-F]{2}/),
-        numericEscape($, $._short_escape, "\\u", /[0-9a-fA-F]{4}/),
-        numericEscape($, $._long_escape, "\\U", /[0-9a-fA-F]{8}/),
+        numericEscape($, $._octal_escape, "\\", token.immediate(/[0-7]{1,3}/)),
+        numericEscape($, $._hex_escape, "\\x", $._hex_escape_digits),
+        numericEscape($, $._short_escape, "\\u", $._short_escape_digits),
+        numericEscape($, $._long_escape, "\\U", $._long_escape_digits),
       ),
     named_unicode_escape: ($) =>
       seq(
@@ -1220,10 +1213,7 @@ export default grammar({
         alias($._field_close, "}"),
       ),
     conversion: ($) =>
-      seq(
-        alias($._conversion_start, "!"),
-        field("name", alias(token.immediate(/[sra]/), $.conversion_name)),
-      ),
+      seq(alias($._conversion_start, "!"), field("name", $.conversion_name)),
     format_spec: ($) =>
       seq(
         alias($._format_colon, ":"),
@@ -1243,10 +1233,3 @@ export default grammar({
       seq($.comment_marker, optional($.comment_content), $._comment_end),
   },
 });
-
-function numericEscape($, start, marker, digits) {
-  return seq(
-    alias(start, marker),
-    field("digits", alias(token.immediate(digits), $.escape_digits)),
-  );
-}

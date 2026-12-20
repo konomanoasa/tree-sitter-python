@@ -51,6 +51,8 @@
   "global"
   "nonlocal"
   "with"
+  (break_statement)
+  (continue_statement)
   (pass_statement)
 ] @keyword
 
@@ -65,8 +67,6 @@
 [
   "for"
   "while"
-  (break_statement)
-  (continue_statement)
 ] @keyword.repeat
 
 [
@@ -79,12 +79,14 @@
   "type"
 ] @keyword.type
 
-"return" @keyword.return
+[
+  "return"
+  "yield"
+] @keyword.return
 
 [
   "async"
   "await"
-  "yield"
 ] @keyword.coroutine
 
 [
@@ -296,7 +298,7 @@
   "from" @keyword.exception)
 
 (yield_expression
-  "from" @keyword.coroutine)
+  "from" @keyword.return)
 
 (decorator
   "@" @attribute)
@@ -339,7 +341,7 @@
   name: (identifier) @type.definition)
 
 (type_parameter
-  name: (identifier) @type)
+  name: (identifier) @type.definition)
 
 (class_pattern
   class: (identifier) @type)
