@@ -368,7 +368,7 @@ export default grammar({
     $._lazy_import,
     $._ordinary_module_start,
     $._future_module_start,
-    $._future_feature,
+    $._future_feature_start,
     $.format_text,
     $.comment_marker,
     $.comment_content,
@@ -870,7 +870,7 @@ export default grammar({
         ),
       ),
     _future_statement: ($) => {
-      const item = alias($._future_item, $.from_import_item);
+      const item = seq($._future_feature_start, $.from_import_item);
       return seq(
         keyword($, "from"),
         $._future_module_start,
@@ -879,11 +879,6 @@ export default grammar({
         choice(separated(item), parens($, commaList(item))),
       );
     },
-    _future_item: ($) =>
-      seq(
-        field("name", alias($._future_feature, $.identifier)),
-        optional(rename($)),
-      ),
     _import_modifier: ($) => alias($._lazy_import, "lazy"),
     relative_module: ($) =>
       seq(repeat1(choice(".", "...")), optional(moduleName($))),

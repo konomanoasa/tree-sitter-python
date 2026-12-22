@@ -30,6 +30,23 @@ function assertRetained(root, source, statements) {
   }
 }
 
+const nulCases = [
+  { position: "in a trailing comment", damaged: "x = 1  # a\0b" },
+  { position: "at the end of a comment", damaged: "# a\0" },
+  { position: "in a short string", damaged: "x = 'a\0b'" },
+  { position: "before an escaped quote", damaged: "x = 'a\0\\'b'" },
+  { position: "before a continued line", damaged: "x = 'a\0\\\nb'" },
+  { position: "in a triple-quoted string", damaged: "x = '''a\0b\nc'''" },
+  { position: "before a field's closing brace", damaged: "x = f'{v\0}'" },
+  { position: "in format text", damaged: "x = t'{v:a\0b}'" },
+  { position: "in place of a closing quote", damaged: "x = 'a\0", remove: "'" },
+  {
+    position: "in place of a closing quote before a call's final line",
+    damaged: "fn('a\0\n)",
+    remove: "'",
+  },
+];
+
 for (const {
   name,
   statement,
@@ -38,6 +55,22 @@ for (const {
   insert,
   kept,
 } of [
+  ...nulCases.map(({ position, damaged, remove = "" }) => ({
+    name: `A NUL ${position} preserves both neighboring assignments`,
+    statement: damaged.replace("\0", remove),
+    at: [1, damaged.indexOf("\0")],
+    remove,
+    insert: "\0",
+    kept: both,
+  })),
+  {
+    name: "Replacing the quote before a same-line closing parenthesis preserves the preceding assignment",
+    statement: "fn('a')",
+    at: [1, 5],
+    remove: "'",
+    insert: "\0",
+    kept: [before],
+  },
   {
     name: "Excess top-level indentation preserves both neighboring assignments",
     statement: "value = 1",
@@ -196,23 +229,41 @@ test("After a stray closer the line continuation, quoted text and trailing comme
   );
 });
 
-test("A line resembling an assignment stays in the content of an unfinished triple-quoted string", () => {
-  const source = surround('value = """first');
+test("After NUL an escaped quote and a continued line keep the first hash inside the string", () => {
+  const source = surround("x = 'a\0\\'\\\n# inside' # a\0b");
   const root = createParser().parse(source).rootNode;
   assert.equal(root.hasError, true);
-  assertRetained(root, source, [before]);
-  const start = source.indexOf(after);
-  assert.ok(
-    root
-      .descendantsOfType("string_content")
-      .some(
-        (node) =>
-          node.startIndex <= start && node.endIndex >= start + after.length,
-      ),
+  assertRetained(root, source, both);
+  assert.deepEqual(
+    root.descendantsOfType("string_literal").map((node) => node.text),
+    ["'a\0\\'\\\n# inside'"],
+  );
+  assert.deepEqual(
+    root.descendantsOfType("comment").map((node) => node.text),
+    ["# a\0b"],
   );
 });
 
-test("CLI recovery retains both neighbors around layout errors and a missing colon", () => {
+test("A line resembling an assignment stays in the content of an unfinished triple-quoted string", () => {
+  for (const statement of ['value = """first', 'value = """first""\0"']) {
+    const source = surround(statement);
+    const root = createParser().parse(source).rootNode;
+    assert.equal(root.hasError, true, source);
+    assertRetained(root, source, [before]);
+    const start = source.indexOf(after);
+    assert.ok(
+      root
+        .descendantsOfType("string_content")
+        .some(
+          (node) =>
+            node.startIndex <= start && node.endIndex >= start + after.length,
+        ),
+      source,
+    );
+  }
+});
+
+test("CLI recovery retains both neighbors around interrupted tokens, layout errors and a missing colon", () => {
   using runner = createTreeSitter();
   const library = buildParser(runner);
   const query = join(runner.directory, "assignments.scm");
@@ -223,6 +274,7 @@ test("CLI recovery retains both neighbors around layout errors and a missing col
     "(file (assignment target: (identifier) value: (integer)) @statement)",
   );
   for (const statement of [
+    ...nulCases.map(({ damaged }) => damaged),
     "    value = 1",
     "if ready:\n    pass\n  value = 1",
     "match subject:\n    case True:\n        pass\n    value = 1",

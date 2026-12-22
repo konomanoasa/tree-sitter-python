@@ -103,7 +103,7 @@ enum Token {
   TOK_LAZY_IMPORT,
   TOK_ORDINARY_MODULE_START,
   TOK_FUTURE_MODULE_START,
-  TOK_FUTURE_FEATURE,
+  TOK_FUTURE_FEATURE_START,
   TOK_FORMAT_TEXT,
   TOK_COMMENT_MARKER,
   TOK_COMMENT_CONTENT,
@@ -1830,23 +1830,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d657:
     case 0x1d68b:
       return "b";
-    case 0x1d9c:
-    case 0x217d:
-    case 0xff43:
-    case 0x1d41c:
-    case 0x1d450:
-    case 0x1d484:
-    case 0x1d4b8:
-    case 0x1d4ec:
-    case 0x1d520:
-    case 0x1d554:
-    case 0x1d588:
-    case 0x1d5bc:
-    case 0x1d5f0:
-    case 0x1d624:
-    case 0x1d658:
-    case 0x1d68c:
-      return "c";
     case 0x1d48:
     case 0x2146:
     case 0x217e:
@@ -1915,45 +1898,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d65c:
     case 0x1d690:
       return "g";
-    case 0x2b0:
-    case 0x2095:
-    case 0x210e:
-    case 0xff48:
-    case 0x1d421:
-    case 0x1d489:
-    case 0x1d4bd:
-    case 0x1d4f1:
-    case 0x1d525:
-    case 0x1d559:
-    case 0x1d58d:
-    case 0x1d5c1:
-    case 0x1d5f5:
-    case 0x1d629:
-    case 0x1d65d:
-    case 0x1d691:
-      return "h";
-    case 0x1d62:
-    case 0x2071:
-    case 0x2139:
-    case 0x2148:
-    case 0x2170:
-    case 0xff49:
-    case 0x1d422:
-    case 0x1d456:
-    case 0x1d48a:
-    case 0x1d4be:
-    case 0x1d4f2:
-    case 0x1d526:
-    case 0x1d55a:
-    case 0x1d58e:
-    case 0x1d5c2:
-    case 0x1d5f6:
-    case 0x1d62a:
-    case 0x1d65e:
-    case 0x1d692:
-      return "i";
-    case 0x2173:
-      return "iv";
     case 0x2e1:
     case 0x2097:
     case 0x2113:
@@ -1973,24 +1917,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d661:
     case 0x1d695:
       return "l";
-    case 0x1d50:
-    case 0x2098:
-    case 0x217f:
-    case 0xff4d:
-    case 0x1d426:
-    case 0x1d45a:
-    case 0x1d48e:
-    case 0x1d4c2:
-    case 0x1d4f6:
-    case 0x1d52a:
-    case 0x1d55e:
-    case 0x1d592:
-    case 0x1d5c6:
-    case 0x1d5fa:
-    case 0x1d62e:
-    case 0x1d662:
-    case 0x1d696:
-      return "m";
     case 0x207f:
     case 0x2099:
     case 0xff4e:
@@ -2026,23 +1952,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d664:
     case 0x1d698:
       return "o";
-    case 0x1d56:
-    case 0x209a:
-    case 0xff50:
-    case 0x1d429:
-    case 0x1d45d:
-    case 0x1d491:
-    case 0x1d4c5:
-    case 0x1d4f9:
-    case 0x1d52d:
-    case 0x1d561:
-    case 0x1d595:
-    case 0x1d5c9:
-    case 0x1d5fd:
-    case 0x1d631:
-    case 0x1d665:
-    case 0x1d699:
-      return "p";
     case 0x2b3:
     case 0x1d63:
     case 0xff52:
@@ -2078,9 +1987,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d668:
     case 0x1d69c:
       return "s";
-    case 0xfb05:
-    case 0xfb06:
-      return "st";
     case 0x1d57:
     case 0x209c:
     case 0xff54:
@@ -2115,42 +2021,6 @@ static inline const char *nfkc_spelling(int32_t codepoint) {
     case 0x1d66a:
     case 0x1d69e:
       return "u";
-    case 0x1d5b:
-    case 0x1d65:
-    case 0x2174:
-    case 0xff56:
-    case 0x1d42f:
-    case 0x1d463:
-    case 0x1d497:
-    case 0x1d4cb:
-    case 0x1d4ff:
-    case 0x1d533:
-    case 0x1d567:
-    case 0x1d59b:
-    case 0x1d5cf:
-    case 0x1d603:
-    case 0x1d637:
-    case 0x1d66b:
-    case 0x1d69f:
-      return "v";
-    case 0x2175:
-      return "vi";
-    case 0x2b7:
-    case 0xff57:
-    case 0x1d430:
-    case 0x1d464:
-    case 0x1d498:
-    case 0x1d4cc:
-    case 0x1d500:
-    case 0x1d534:
-    case 0x1d568:
-    case 0x1d59c:
-    case 0x1d5d0:
-    case 0x1d604:
-    case 0x1d638:
-    case 0x1d66c:
-    case 0x1d6a0:
-      return "w";
     case 0x2b8:
     case 0xff59:
     case 0x1d432:

@@ -137,6 +137,34 @@ indentation_and_replacement_fields_share_the_serialized_limit(void) {
   assert(!scan(&restored, "", TOK_DEDENT, 0));
 }
 
+static void a_prefix_applies_only_to_the_quote_that_follows_it(void) {
+  Scanner scanner = {0};
+  enum { full_depth = 286 };
+  char line[full_depth + 2] = {0};
+  for (unsigned depth = 1; depth <= full_depth; ++depth) {
+    line[depth - 1] = ' ';
+    line[depth] = 'x';
+    assert(scan(&scanner, line, TOK_INDENT, depth));
+    if (depth < full_depth) assert(scan(&scanner, "\n", TOK_NEWLINE, 1));
+  }
+  assert(scan(&scanner, "rb'", TOK_BYTES_PREFIX, 2));
+
+  char state[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  unsigned length =
+    tree_sitter_python_external_scanner_serialize(&scanner, state);
+  Scanner restored = {0};
+  tree_sitter_python_external_scanner_deserialize(&restored, state, length);
+  assert(!scan(&restored, "'", TOK_STRING_OPEN, 1));
+  tree_sitter_python_external_scanner_deserialize(&restored, state, length);
+  assert(scan(&restored, "\n", TOK_NEWLINE, 1));
+  line[full_depth - 1] = '\'';
+  line[full_depth] = 0;
+  assert(scan(&restored, line, TOK_DEDENT, 0));
+  assert(scan(&restored, line, TOK_LINE_START, full_depth - 1));
+  assert(scan(&restored, "'", TOK_STRING_OPEN, 1));
+  assert(restored.frames[restored.count - 1].flags == 0);
+}
+
 static void mixed_indentation_compares_both_columns_after_restore(void) {
   Scanner scanner = {0};
   assert(scan(&scanner, "  \t\tpass", TOK_INDENT, 4));
@@ -210,6 +238,7 @@ int main(void) {
   recovery_recognizes_existing_indent_levels_and_physical_newlines();
   tab_indented_suite_restores_its_columns_and_dedent();
   indentation_and_replacement_fields_share_the_serialized_limit();
+  a_prefix_applies_only_to_the_quote_that_follows_it();
   mixed_indentation_compares_both_columns_after_restore();
   radix_prefix_requires_a_complete_digit_run();
   grouped_delimiters_restore_at_the_depth_limit();

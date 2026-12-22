@@ -235,9 +235,10 @@ test("Lazy imports follow the surrounding suite and the imported module", () => 
   repair("lazy from m import ", "name", "*");
 });
 
-test("Restoring number components reclassifies bases, exponents and imaginary units", () => {
+test("Restoring number components and boundaries reclassifies bases, exponents, imaginary units and adjacent keywords", () => {
   for (const [prefix, intact, damaged, suffix] of [
     ["0", " ", "", "or x"],
+    ["with 1", " ", "", "as x: pass"],
     ["a if 0_2", "", " ", "else b"],
     ["0", "o", "b", "7_1"],
     ["value=0", "X", "", "_FA_CE"],
@@ -433,9 +434,9 @@ test("Editing a future import preamble reclassifies its position, module and fea
   edit(0, 0, "", '"doc"\n');
   edit(0, 0, "", "b", true);
   edit(0, 0, "b", "");
-  edit(1, 23, "annotations", "braces", true);
+  edit(1, 23, "annotations", "braces");
   edit(1, 15, "", ".tools");
-  edit(1, 15, ".tools", "", true);
+  edit(1, 15, ".tools", "");
   edit(1, 23, "braces", "division");
 });
 
@@ -449,6 +450,8 @@ test("Adding and removing the Barry future import changes inequality inside a la
       ?.type,
     "<>",
   );
+  edit(0, 23, "barry_as_FLUFL", "braces", true);
+  edit(0, 23, "braces", "barry_as_FLUFL");
   edit(0, 0, directive, "", true);
   const disabled = edit(1, 13, "<>", "!=");
   assert.equal(

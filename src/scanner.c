@@ -30,7 +30,7 @@ enum {
   STATE_CAPACITY = TREE_SITTER_SERIALIZATION_BUFFER_SIZE - HEADER_BYTES,
   FRAME_CAPACITY = STATE_CAPACITY / sizeof(Frame),
   MAX_FIELD_DEPTH = 3,
-  // Tab padding needs up to 35 bits (7 * UINT32_MAX).
+  // Tab padding can reach 7 * UINT32_MAX.
   MAX_LEVEL_BYTES = 5 + 5 + 1
 };
 
@@ -75,7 +75,6 @@ static int32_t take_scalar(TSLexer *lexer) {
   return 0x10000 + ((first - 0xd800) << 10) + (low - 0xdc00);
 }
 
-// Takes a surrogate pair inside a text token, which a lone surrogate ends.
 static bool take_pair(TSLexer *lexer) {
   lexer->mark_end(lexer);
   return take_scalar(lexer) >= 0;
@@ -110,6 +109,20 @@ static bool emit(TSLexer *lexer, enum Token token) {
 static bool finish(TSLexer *lexer, enum Token token) {
   lexer->mark_end(lexer);
   return emit(lexer, token);
+}
+
+static bool scan_line_end(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  bool physical = newline(lexer->lookahead);
+  if (scanner->groups) {
+    if (!physical) return false;
+    take_newline(lexer);
+    return finish(lexer, TOK_SPACE);
+  }
+  if (!valid[TOK_NEWLINE]) return false;
+  if (physical) take_newline(lexer);
+  scanner->line = BEFORE_LINE;
+  scanner->inline_try = false;
+  return finish(lexer, TOK_NEWLINE);
 }
 
 static bool scan_continuation(TSLexer *lexer) {
@@ -180,6 +193,11 @@ static unsigned state_size(unsigned layout_size, unsigned count) {
   return HEADER_BYTES + layout_size + count * sizeof(Frame);
 }
 
+static bool state_fits(unsigned layout_size, unsigned count) {
+  return state_size(layout_size, count) <=
+    TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
+}
+
 static bool inside_try(const Scanner *scanner) {
   return scanner->inline_try ||
     (scanner->layout_size && (scanner->levels[scanner->layout_size - 1] & 1));
@@ -190,11 +208,7 @@ static bool push_indent(Scanner *scanner, Indent indent, bool in_try) {
   unsigned length = write_number(level, indent.alternate);
   length += write_number(level + length, indent.column - indent.alternate);
   unsigned size = length + 1;
-  if (
-    state_size(scanner->layout_size + size, scanner->count) >
-    TREE_SITTER_SERIALIZATION_BUFFER_SIZE
-  )
-    return false;
+  if (!state_fits(scanner->layout_size + size, scanner->count)) return false;
   level[length] = (uint8_t)((size << 1) | in_try);
   memcpy(scanner->levels + scanner->layout_size, level, size);
   scanner->layout_size += (uint16_t)size;
@@ -270,12 +284,16 @@ static bool word_end(int32_t c) {
     !(c >= 'a' && c <= 'z');
 }
 
-static bool take_word(TSLexer *lexer, const char *suffix) {
-  while (*suffix) {
-    if (lexer->lookahead != *suffix++) return false;
+static bool take_text(TSLexer *lexer, const char *text) {
+  while (*text) {
+    if (lexer->lookahead != *text++) return false;
     advance(lexer);
   }
-  return word_end(lexer->lookahead);
+  return true;
+}
+
+static bool take_word(TSLexer *lexer, const char *suffix) {
+  return take_text(lexer, suffix) && word_end(lexer->lookahead);
 }
 
 static bool quote(int32_t c) {
@@ -286,44 +304,17 @@ static bool closing(int32_t c) {
   return c == ')' || c == ']' || c == '}';
 }
 
-enum { IMPORT_NAME_SIZE = sizeof("unicode_literals") };
-
-static bool read_import_name(TSLexer *lexer, char name[IMPORT_NAME_SIZE]) {
-  size_t length = 0;
+static bool matches_import_name(TSLexer *lexer, const char *name) {
   while (!word_end(lexer->lookahead)) {
     int32_t c = take_scalar(lexer);
     if (c < 0) return false;
     char ascii[] = {(char)c, 0};
     const char *part = c < 128 ? ascii : nfkc_spelling(c);
-    if (!part || strlen(part) >= IMPORT_NAME_SIZE - length) return false;
-    while (*part) name[length++] = *part++;
+    if (!part) return false;
+    while (*part)
+      if (*part++ != *name++) return false;
   }
-  name[length] = 0;
-  return length != 0;
-}
-
-static bool scan_future_feature(Scanner *scanner, TSLexer *lexer) {
-  static const char features[][IMPORT_NAME_SIZE] = {
-    "nested_scopes",
-    "generators",
-    "division",
-    "absolute_import",
-    "with_statement",
-    "print_function",
-    "unicode_literals",
-    "generator_stop",
-    "annotations",
-  };
-  char name[IMPORT_NAME_SIZE];
-  if (!read_import_name(lexer, name)) return false;
-  if (strcmp(name, "barry_as_FLUFL") == 0) {
-    scanner->barry_as_flufl = true;
-    return finish(lexer, TOK_FUTURE_FEATURE);
-  }
-  for (size_t i = 0; i < sizeof(features) / sizeof(features[0]); ++i)
-    if (strcmp(name, features[i]) == 0)
-      return finish(lexer, TOK_FUTURE_FEATURE);
-  return false;
+  return !*name;
 }
 
 enum ImportWord { NO_NAME, MODULE_NAME, FUTURE_NAME, IMPORT_WORD };
@@ -332,11 +323,7 @@ static enum ImportWord import_word(TSLexer *lexer) {
   int32_t c = lexer->lookahead;
   if (word_end(c) || decimal_digit(c)) return NO_NAME;
   if (c == 'i' && take_word(lexer, "import")) return IMPORT_WORD;
-  if (c == '_') {
-    char name[IMPORT_NAME_SIZE];
-    if (read_import_name(lexer, name) && strcmp(name, "__future__") == 0)
-      return FUTURE_NAME;
-  }
+  if (c == '_' && matches_import_name(lexer, "__future__")) return FUTURE_NAME;
   while (!word_end(lexer->lookahead)) advance(lexer);
   return MODULE_NAME;
 }
@@ -369,11 +356,7 @@ static bool lazy_import_follows(TSLexer *lexer) {
 }
 
 static bool push_frame(Scanner *scanner, Frame frame) {
-  if (
-    state_size(scanner->layout_size, scanner->count + 1) >
-    TREE_SITTER_SERIALIZATION_BUFFER_SIZE
-  )
-    return false;
+  if (!state_fits(scanner->layout_size, scanner->count + 1)) return false;
   scanner->frames[scanner->count++] = frame;
   return true;
 }
@@ -400,6 +383,34 @@ static bool bad_source(int32_t c) {
   return c <= 0 || (c >= 0xd800 && c <= 0xdfff);
 }
 
+static bool keyword_after_number(TSLexer *lexer, int32_t first) {
+  switch (first) {
+    case 'a':
+      return take_text(lexer, "nd");
+    case 'e':
+      return take_text(lexer, "lse");
+    case 'f':
+      return take_text(lexer, "or");
+    case 'i':
+      return lexer->lookahead == 'f' ||
+        lexer->lookahead == 'n' ||
+        lexer->lookahead == 's';
+    case 'n':
+      return take_text(lexer, "ot");
+    case 'o':
+      return lexer->lookahead == 'r';
+    default:
+      return false;
+  }
+}
+
+static bool number_end(TSLexer *lexer) {
+  int32_t c = lexer->lookahead;
+  if (c >= 128 || word_end(c)) return true;
+  advance(lexer);
+  return keyword_after_number(lexer, c);
+}
+
 static enum Token based_number_start(TSLexer *lexer, int base) {
   advance(lexer);
   bool need_digit = true;
@@ -411,9 +422,8 @@ static enum Token based_number_start(TSLexer *lexer, int base) {
     need_digit = lexer->lookahead == '_';
     if (need_digit) advance(lexer);
   }
-  return !need_digit && !decimal_digit(lexer->lookahead)
-    ? TOK_BASED_INTEGER_START
-    : TOKEN_COUNT;
+  return !need_digit && number_end(lexer) ? TOK_BASED_INTEGER_START
+                                          : TOKEN_COUNT;
 }
 
 enum DecimalTail { NONZERO_DIGIT = 1, TRAILING_SEPARATOR = 2 };
@@ -445,18 +455,23 @@ static enum Token decimal_number_start(TSLexer *lexer, int32_t first) {
       if (decimal_tail(lexer) & TRAILING_SEPARATOR) return TOKEN_COUNT;
     } else if (first == '.') return TOKEN_COUNT;
   }
-  if (lower_ascii(lexer->lookahead) == 'e') {
+  int32_t exponent = lexer->lookahead;
+  if (lower_ascii(exponent) == 'e') {
     advance(lexer);
-    if (kind == TOKEN_COUNT && lexer->lookahead == 'l')
-      return take_word(lexer, "lse") ? TOK_LEADING_ZERO_FLOAT_START
-                                     : TOKEN_COUNT;
     bool sign = lexer->lookahead == '+' || lexer->lookahead == '-';
     if (sign) advance(lexer);
-    if (!decimal_digit(lexer->lookahead)) return sign ? TOKEN_COUNT : kind;
+    if (!decimal_digit(lexer->lookahead)) {
+      if (sign || !keyword_after_number(lexer, exponent)) return TOKEN_COUNT;
+      return kind == TOKEN_COUNT ? TOK_LEADING_ZERO_FLOAT_START : kind;
+    }
     if (decimal_tail(lexer) & TRAILING_SEPARATOR) return TOKEN_COUNT;
     kind = TOK_FLOAT_START;
   }
-  return lower_ascii(lexer->lookahead) == 'j' ? TOK_IMAGINARY_START : kind;
+  if (lower_ascii(lexer->lookahead) == 'j') {
+    advance(lexer);
+    kind = TOK_IMAGINARY_START;
+  }
+  return kind != TOKEN_COUNT && number_end(lexer) ? kind : TOKEN_COUNT;
 }
 
 static bool scan_number_start(TSLexer *lexer, const bool *valid) {
@@ -554,8 +569,8 @@ static bool identifier_char(int32_t c, bool first) {
   return first ? identifier_start(c) : identifier_continue(c);
 }
 
-static bool scan_string_open(Scanner *scanner, TSLexer *lexer) {
-  Frame frame = {.flags = scanner->prefix, .quote = (char)lexer->lookahead};
+static bool scan_string_open(Scanner *scanner, TSLexer *lexer, uint8_t prefix) {
+  Frame frame = {.flags = prefix, .quote = (char)lexer->lookahead};
   advance(lexer);
   lexer->mark_end(lexer);
   if (lexer->lookahead == frame.quote) {
@@ -566,13 +581,10 @@ static bool scan_string_open(Scanner *scanner, TSLexer *lexer) {
       frame.flags |= TRIPLE;
     }
   }
-  if (!push_frame(scanner, frame)) return false;
-  scanner->prefix = 0;
-  return emit(lexer, TOK_STRING_OPEN);
+  return push_frame(scanner, frame) && emit(lexer, TOK_STRING_OPEN);
 }
 
 static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid) {
-  // One extra character distinguishes a longer identifier from a special name.
   char name[sizeof("__debug__") + 1] = {0};
   size_t length = 0;
   bool ascii = true;
@@ -587,7 +599,6 @@ static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     if (length < sizeof(name) - 1) {
       const char *part = c < 128 ? NULL : nfkc_spelling(c);
       name[length++] = c < 128 ? (char)c : part && !part[1] ? part[0] : '?';
-      // An alternate spelling of a singleton constant cannot complete a name.
       if (!ascii && normalized_constant(name)) continue;
     }
     lexer->mark_end(lexer);
@@ -664,23 +675,25 @@ static bool scan_literal(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   bool format = (top->flags & FORMAT) != 0;
   const enum Token content = format ? TOK_FORMAT_TEXT : TOK_STRING_CONTENT;
   int32_t c = lexer->lookahead;
-  if (valid[TOK_HEX_ESCAPE_DIGITS])
-    return scan_escape_digits(lexer, TOK_HEX_ESCAPE_DIGITS, 2);
-  if (valid[TOK_SHORT_ESCAPE_DIGITS])
-    return scan_escape_digits(lexer, TOK_SHORT_ESCAPE_DIGITS, 4);
-  if (valid[TOK_LONG_ESCAPE_DIGITS])
-    return scan_escape_digits(lexer, TOK_LONG_ESCAPE_DIGITS, 8);
-  if (
-    (c == '{' && valid[TOK_NAMED_ESCAPE_OPEN]) ||
-    (c == '}' && valid[TOK_NAMED_ESCAPE_CLOSE])
-  ) {
-    advance(lexer);
-    return finish(
-      lexer,
-      c == '{' ? TOK_NAMED_ESCAPE_OPEN : TOK_NAMED_ESCAPE_CLOSE
-    );
+  if (!valid[TOK_RECOVERY]) {
+    if (valid[TOK_HEX_ESCAPE_DIGITS])
+      return scan_escape_digits(lexer, TOK_HEX_ESCAPE_DIGITS, 2);
+    if (valid[TOK_SHORT_ESCAPE_DIGITS])
+      return scan_escape_digits(lexer, TOK_SHORT_ESCAPE_DIGITS, 4);
+    if (valid[TOK_LONG_ESCAPE_DIGITS])
+      return scan_escape_digits(lexer, TOK_LONG_ESCAPE_DIGITS, 8);
+    if (
+      (c == '{' && valid[TOK_NAMED_ESCAPE_OPEN]) ||
+      (c == '}' && valid[TOK_NAMED_ESCAPE_CLOSE])
+    ) {
+      advance(lexer);
+      return finish(
+        lexer,
+        c == '{' ? TOK_NAMED_ESCAPE_OPEN : TOK_NAMED_ESCAPE_CLOSE
+      );
+    }
+    if (valid[TOK_UNICODE_NAME]) return scan_unicode_name(lexer, top->quote);
   }
-  if (valid[TOK_UNICODE_NAME]) return scan_unicode_name(lexer, top->quote);
   bool has_text = false;
   for (;;) {
     c = lexer->lookahead;
@@ -734,6 +747,10 @@ static bool scan_literal(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     has_text = true;
   }
   if (has_text) return finish(lexer, content);
+  if (valid[TOK_RECOVERY] && !format && newline(c)) {
+    pop_frame(scanner);
+    return scan_line_end(scanner, lexer, valid);
+  }
   if ((top->flags & INTERPOLATED) && (c == '{' || c == '}')) {
     advance(lexer);
     if (
@@ -821,12 +838,20 @@ scan_group_close(Scanner *scanner, TSLexer *lexer, enum Token token) {
   return emit(lexer, token);
 }
 
-static bool conversion_name(int32_t c) {
+static bool conversion_name(TSLexer *lexer) {
+  int32_t c = take_scalar(lexer);
+  const char *name = c >= 128 && identifier_start(c) ? nfkc_spelling(c) : NULL;
+  if (name && !name[1]) c = name[0];
   return c == 's' || c == 'r' || c == 'a';
 }
 
-static bool
-scan_code(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *field) {
+static bool scan_code(
+  Scanner *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  Frame *field,
+  uint8_t prefix
+) {
   int32_t c = lexer->lookahead;
   if (horizontal(c)) {
     do {
@@ -836,18 +861,8 @@ scan_code(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *field) {
   }
   if (c == '#')
     return valid[TOK_COMMENT_MARKER] && start_comment(scanner, lexer);
-  if (newline(c) || lexer->eof(lexer)) {
-    if (scanner->groups) {
-      if (!newline(c)) return false;
-      take_newline(lexer);
-      return finish(lexer, TOK_SPACE);
-    }
-    if (!valid[TOK_NEWLINE]) return false;
-    if (newline(c)) take_newline(lexer);
-    scanner->line = BEFORE_LINE;
-    scanner->inline_try = false;
-    return finish(lexer, TOK_NEWLINE);
-  }
+  if (newline(c) || lexer->eof(lexer))
+    return scan_line_end(scanner, lexer, valid);
   if (c == '\\')
     return valid[TOK_LINE_CONTINUATION] && scan_continuation(lexer);
   if (valid[TOK_TRY_SUITE_START]) {
@@ -863,8 +878,11 @@ scan_code(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *field) {
       future ? TOK_FUTURE_MODULE_START : TOK_ORDINARY_MODULE_START;
     return valid[token] && emit(lexer, token);
   }
-  if (valid[TOK_FUTURE_FEATURE] && !word_end(c))
-    return scan_future_feature(scanner, lexer);
+  if (valid[TOK_FUTURE_FEATURE_START] && !word_end(c)) {
+    if (matches_import_name(lexer, "barry_as_FLUFL"))
+      scanner->barry_as_flufl = true;
+    return emit(lexer, TOK_FUTURE_FEATURE_START);
+  }
   bool field_level = field && field->level == scanner->groups;
   if (c == ':') {
     if (field_level) {
@@ -879,13 +897,11 @@ scan_code(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *field) {
   }
   if (field_level && c == '!' && valid[TOK_CONVERSION_START]) {
     advance(lexer);
-    return conversion_name(lexer->lookahead) &&
-      finish(lexer, TOK_CONVERSION_START);
+    lexer->mark_end(lexer);
+    return conversion_name(lexer) && emit(lexer, TOK_CONVERSION_START);
   }
-  if (field_level && valid[TOK_CONVERSION_NAME] && conversion_name(c)) {
-    advance(lexer);
-    return finish(lexer, TOK_CONVERSION_NAME);
-  }
+  if (field_level && valid[TOK_CONVERSION_NAME])
+    return conversion_name(lexer) && finish(lexer, TOK_CONVERSION_NAME);
   if (field_level && c == '}' && valid[TOK_FIELD_CLOSE]) {
     pop_frame(scanner);
     advance(lexer);
@@ -901,7 +917,7 @@ scan_code(Scanner *scanner, TSLexer *lexer, const bool *valid, Frame *field) {
   )
     return scan_number_start(lexer, valid);
   if (quote(c))
-    return valid[TOK_STRING_OPEN] && scan_string_open(scanner, lexer);
+    return valid[TOK_STRING_OPEN] && scan_string_open(scanner, lexer, prefix);
   enum Token token = delimiter_token(c);
   if (token == TOKEN_COUNT) return scan_word(scanner, lexer, valid);
   if (!valid[token]) return false;
@@ -1002,13 +1018,14 @@ bool tree_sitter_python_external_scanner_scan(
   Scanner *scanner = payload;
   if (!scanner) return false;
   Frame *top = scanner->count ? &scanner->frames[scanner->count - 1] : NULL;
+  uint8_t prefix = scanner->prefix;
+  scanner->prefix = 0;
   lexer->mark_end(lexer);
+  if (scanner->in_comment) return scan_comment(scanner, lexer, valid);
+  if (top && !(top->flags & FIELD)) return scan_literal(scanner, lexer, valid);
   if (valid[TOK_RECOVERY]) {
     int32_t c = lexer->lookahead;
-    if (
-      lexer->eof(lexer) || scanner->in_comment || (top && !(top->flags & FIELD))
-    )
-      return false;
+    if (lexer->eof(lexer)) return false;
     if (scanner->groups && (horizontal(c) || newline(c))) return false;
 
     if (scanner->line == IN_LINE && (high_surrogate(c) || identifier_start(c)))
@@ -1022,6 +1039,7 @@ bool tree_sitter_python_external_scanner_scan(
       [TOK_CLOSE_PAREN] = true,
       [TOK_CLOSE_BRACKET] = true,
       [TOK_CLOSE_BRACE] = true,
+      [TOK_FIELD_CLOSE] = true,
       [TOK_STRING_OPEN] = true,
       [TOK_COMMENT_MARKER] = true,
     };
@@ -1042,9 +1060,7 @@ bool tree_sitter_python_external_scanner_scan(
     valid[TOK_UPPER_IMAGINARY_UNIT]
   )
     return scan_number_part(lexer, valid);
-  if (scanner->in_comment) return scan_comment(scanner, lexer, valid);
-  if (top && !(top->flags & FIELD)) return scan_literal(scanner, lexer, valid);
   if (scanner->line < IN_LINE && lexer->lookahead != '#')
     return scan_start(scanner, lexer, valid);
-  return scan_code(scanner, lexer, valid, top);
+  return scan_code(scanner, lexer, valid, top, prefix);
 }

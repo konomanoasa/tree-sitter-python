@@ -145,7 +145,7 @@ test("Splitting a UTF-16 pair in a rejected word preserves identifiers and error
   }
 });
 
-test("format fields separate delimiters, conversion, nested fields and continuous format text", () => {
+test("format fields separate delimiters, conversion spellings, nested fields and continuous format text", () => {
   const parser = createParser();
   const leaves = (node) =>
     node.childCount ? node.children.flatMap(leaves) : [node.text];
@@ -153,6 +153,7 @@ test("format fields separate delimiters, conversion, nested fields and continuou
     "{2:03d}": ["{", "2", ":", "03d", "}"],
     "{x:>8}": ["{", "x", ":", ">8", "}"],
     "{ x = !r:>8}": ["{", "x", "=", "!", "r", ":", ">8", "}"],
+    "{x!𝐫:>8}": ["{", "x", "!", "𝐫", ":", ">8", "}"],
     "{x:>10.{p}f}": ["{", "x", ":", ">10.", "{", "p", "}", "f", "}"],
     "{x:ab\\x41cd}": ["{", "x", ":", "ab", "\\x", "41", "cd", "}"],
     "{𝒜:>8}": ["{", "𝒜", ":", ">8", "}"],

@@ -34,6 +34,25 @@ test("A backslash followed by a space, a name or a NUL cannot start a line conti
   }
 });
 
+test("Only and, else, for, if, in, is, not and or can directly follow a number", () => {
+  const parser = createParser();
+  for (const source of [
+    "x = 0b1if y else 2",
+    "x = [1jfor y in z]",
+    "x = 1e5not in y",
+    "x = a if 1.5else b",
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, false, source);
+  for (const source of [
+    "with 0as x: pass",
+    "with 0b1as x: pass",
+    "match v:\n    case 1.as y: pass",
+    "raise 1e5from x",
+    "[y for x in z if 1jasync for w in v]",
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+});
+
 test("Names normalizing to singleton constants are invalid in identifier positions", () => {
   const parser = createParser();
   for (const name of ["Ｎｏｎｅ", "ᵀrue", "Falſe"]) {
@@ -226,7 +245,7 @@ test("Reading __debug__ retains its identifier spelling in expressions, imports 
   }
 });
 
-test("Future imports retain the module, normalized feature spellings and aliases", () => {
+test("Future imports retain the module, unknown features, original spellings and aliases", () => {
   const features = [
     "nested_scopes",
     "generators",
@@ -241,6 +260,12 @@ test("Future imports retain the module, normalized feature spellings and aliases
     "ａｎｎｏｔａｔｉｏｎｓ",
     "neﬆed_scopes",
     "dⅳision",
+    "annotationsＸ",
+    "braces",
+    "unknown_feature_with_a_long_name",
+    "新機能",
+    "match",
+    "nope",
   ];
   const statement = createParser().parse(
     `from __ｆｕｔｕｒｅ__ import (\n  ${features.join(", ")} as enabled,\n)\n`,
@@ -266,6 +291,8 @@ test("Only the imported Barry feature switches inequality in replacement fields"
       "from __ｆｕｔｕｒｅ__ import ｂａｒｒｙ_as_FLUFL as alternate\nfrom __future__ import division",
       "<>",
     ],
+    ["from __future__ import (braces, barry_as_FLUFL, nope)", "<>"],
+    ["from __future__ import barry_as_FLUFLx", "!="],
     ["from __future__ import annotations as barry_as_FLUFL", "!="],
     ["from .__future__ import barry_as_FLUFL", "!="],
     ["from __future__.tools import barry_as_FLUFL", "!="],
@@ -314,15 +341,15 @@ test("Only a module docstring and preceding future statements may precede a futu
   }
 });
 
-test("Future feature restrictions apply only to imports from the absolute future module", () => {
+test("Future imports require named items and follow the ordinary import syntax", () => {
   const parser = createParser();
   for (const item of [
-    "nope",
-    "braces",
     "*",
     "divisionas x",
-    "annotationsＸ",
-    "(division, nope as valid)",
+    "if",
+    "3d",
+    "(division, nope as class)",
+    "__debug__",
   ]) {
     const source = `from __future__ import ${item}`;
     assert.equal(parser.parse(source).rootNode.hasError, true, source);
