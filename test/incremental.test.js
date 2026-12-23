@@ -158,6 +158,49 @@ test("Joining and separating a keyword and a split UTF-16 pair updates the word 
   }
 });
 
+test("Changing the low surrogate after a word extends the word", () => {
+  for (const [prefix, word, suffix] of [
+    ["", "a", " = 1"],
+    ["x = ", "None", ""],
+    ["", "f", "()"],
+  ]) {
+    const edit = editHistory(`${prefix}${word}\u{1d455}${suffix}`);
+    const column = prefix.length + word.length + 1;
+    const root = edit(0, column, "\udc55", "\udc56");
+    const identifier = root.descendantsOfType("identifier").at(-1);
+    assert.equal(identifier?.text, `${word}\u{1d456}`);
+  }
+});
+
+test("Only the exceptions of a clause keep the type field when a stopped parse resumes", () => {
+  const parser = createParser();
+  let accepted = false;
+  parser.setLogger((event) => {
+    if (event === "accept") accepted = true;
+  });
+  const progressCallback = () => accepted;
+  for (const [keyword, clause] of [
+    ["except", "except_clause"],
+    ["except*", "except_group_clause"],
+  ]) {
+    let stops = 0;
+    for (let count = 2; count <= 60; count++) {
+      const exceptions = Array(count).fill("E").join(", ");
+      const source = `try: f()\n${keyword} ${exceptions}: g()\n`;
+      accepted = false;
+      if (parser.parse(source, null, { progressCallback })) continue;
+      stops++;
+      const [handler] = parser.parse(source).rootNode.descendantsOfType(clause);
+      assert.deepEqual(
+        handler.childrenForFieldName("type").map(({ type }) => type),
+        Array(count).fill("identifier"),
+        source,
+      );
+    }
+    assert.ok(stops > 0, keyword);
+  }
+});
+
 test("Restoring a deleted attribute name restores its fields and dot", () => {
   const edit = editHistory("a.b");
   edit(0, 2, "b", "", true);

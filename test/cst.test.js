@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { buildParser, createTreeSitter } from "../scripts/tree-sitter.js";
+import nodeTypes from "../src/node-types.json" with { type: "json" };
 import { snapshot } from "./support/cst.js";
 import { createParser } from "./support/parser.js";
 
@@ -170,4 +171,43 @@ test("format fields separate delimiters, conversion spellings, nested fields and
       );
     }
   }
+});
+
+test("A field lookup returns the first direct child with that field or null", () => {
+  const parser = createParser();
+  const fields = new Set(
+    nodeTypes.flatMap(({ fields = {} }) => Object.keys(fields)),
+  );
+  const visit = (node) => {
+    const first = new Map();
+    node.children.forEach((child, index) => {
+      const field = node.fieldNameForChild(index);
+      if (!first.has(field)) first.set(field, child);
+    });
+    for (const field of fields)
+      assert.equal(
+        node.childForFieldName(field)?.id,
+        first.get(field)?.id,
+        `${field} of ${node.text}`,
+      );
+    node.children.forEach(visit);
+  };
+  for (const source of [
+    "from __future__ import a as b",
+    "type X[A: T, *B = 1, **C = 2] = a or b and not c",
+    "def f[A](a, b: T = 1, *c, d, **e): return -a + b ** c",
+    "f(lambda a, b=1, *c, d=2, **e: a.__debug__)",
+    "(__debug__): T",
+    "try: pass\nexcept a, b: pass\nelse: pass",
+    "match a:\n    case (1 | 2) as b if c: pass\n    case _ as d: pass",
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    visit(root);
+  }
+});
+
+test("The node types require a statement in every suite", () => {
+  const suite = nodeTypes.find(({ type }) => type === "suite");
+  assert.equal(suite?.children?.required, true);
 });

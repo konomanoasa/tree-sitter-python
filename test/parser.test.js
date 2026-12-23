@@ -177,6 +177,8 @@ test("The normalized __debug__ name cannot be bound, deleted or used as an expli
     "__debug__ = 1",
     "a, [*__debug__] = xs",
     "__debug__: T",
+    "(__debug__): T = 1",
+    "(obj.__debug__): T",
     "obj.__debug__ += 1",
     "del obj.__debug__",
     "del (__debug__, a)",
@@ -242,6 +244,21 @@ test("Reading __debug__ retains its identifier spelling in expressions, imports 
     const root = parser.parse(`${name} = 1`).rootNode;
     assert.equal(root.hasError, false, name);
     assert.equal(root.firstNamedChild?.childForFieldName("target")?.text, name);
+  }
+});
+
+test("A parenthesized __debug__ is an annotation target when no value follows", () => {
+  const parser = createParser();
+  for (const target of ["(__debug__)", "((__debug__))"]) {
+    const root = parser.parse(`${target}: T`).rootNode;
+    assert.equal(root.hasError, false, target);
+    const annotated = root.firstNamedChild;
+    assert.equal(annotated?.type, "annotated_assignment");
+    const node = annotated.childForFieldName("target");
+    assert.deepEqual(
+      [node?.type, node?.text],
+      ["parenthesized_target", target],
+    );
   }
 });
 
