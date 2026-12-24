@@ -285,10 +285,7 @@
   (value_pattern
     "." @punctuation.delimiter)
   (relative_module
-    [
-      "."
-      "..."
-    ] @punctuation.delimiter)
+    "." @punctuation.delimiter)
   (parameters
     [
       "*"
@@ -413,6 +410,16 @@
 
 (function_definition
   name: (identifier) @function)
+
+(class_definition
+  body: (suite
+    [
+      (function_definition
+        name: (identifier) @function.method)
+      (decorated_definition
+        definition: (function_definition
+          name: (identifier) @function.method))
+    ]))
 
 (class_definition
   name: (identifier) @type.definition)

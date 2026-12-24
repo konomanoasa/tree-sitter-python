@@ -634,7 +634,8 @@ export default grammar({
       ),
 
     boolean: ($) => choice(keyword($, "True"), keyword($, "False")),
-    ellipsis: (_) => "...",
+    // Preserve the anonymous "..." leaf.
+    ellipsis: (_) => alias("...", "..."),
     integer: ($) =>
       choice(
         seq($._decimal_integer_start, $._digitpart, $._number_end),
@@ -869,8 +870,7 @@ export default grammar({
       );
     },
     _import_modifier: ($) => alias($._lazy_import, "lazy"),
-    relative_module: ($) =>
-      seq(repeat1(choice(".", "...")), optional($.dotted_name)),
+    relative_module: ($) => seq(repeat1("."), optional($.dotted_name)),
     type_alias_statement: ($) =>
       seq(
         keyword($, "type"),

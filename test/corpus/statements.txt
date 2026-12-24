@@ -42,6 +42,45 @@ lazy from ..pkg import (item as alias,)
       alias: (identifier))))
 
 ==================
+Relative imports keep one leaf per leading dot while an ellipsis stays whole
+:cst
+==================
+from ...pkg.sub import name
+from .... import other
+value = ...
+---
+
+0:0  - 2:11   file
+0:0  - 0:27     from_import_statement
+0:0  - 0:4        "from"
+0:5  - 0:15       module: relative_module
+0:5  - 0:6          "."
+0:6  - 0:7          "."
+0:7  - 0:8          "."
+0:8  - 0:15         dotted_name
+0:8  - 0:11           identifier `pkg`
+0:11 - 0:12           "."
+0:12 - 0:15           identifier `sub`
+0:16 - 0:22       "import"
+0:23 - 0:27       from_import_item
+0:23 - 0:27         name: identifier `name`
+1:0  - 1:22     from_import_statement
+1:0  - 1:4        "from"
+1:5  - 1:9        module: relative_module
+1:5  - 1:6          "."
+1:6  - 1:7          "."
+1:7  - 1:8          "."
+1:8  - 1:9          "."
+1:10 - 1:16       "import"
+1:17 - 1:22       from_import_item
+1:17 - 1:22         name: identifier `other`
+2:0  - 2:11     assignment
+2:0  - 2:5        target: identifier `value`
+2:6  - 2:7        "="
+2:8  - 2:11       value: ellipsis
+2:8  - 2:11         "..."
+
+==================
 Soft keywords remain names outside a type alias declaration
 ==================
 case = type = _

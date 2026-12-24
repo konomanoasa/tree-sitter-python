@@ -286,6 +286,14 @@ test("A suffix after a parenthesized with item list changes its owner", () => {
   }
 });
 
+test("Editing around three unchanged dots switches between a relative import and an ellipsis", () => {
+  const edit = editHistory("from ... import x");
+  edit(0, 8, " import x", "", true);
+  edit(0, 0, "from ", "");
+  edit(0, 0, "", "from ", true);
+  edit(0, 8, "", " import x");
+});
+
 test("Editing lazy imports preserves suite boundaries and leaves future features disabled", () => {
   for (const prefix of [
     "try:\n    ",

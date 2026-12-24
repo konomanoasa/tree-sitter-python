@@ -87,6 +87,43 @@ function leafCaptures(source, { broken = false } = {}) {
   return [...final.values()];
 }
 
+test("Only functions defined directly in a class body receive the method capture", () => {
+  const source = [
+    "@trace",
+    "def standalone(self): pass",
+    "class Outer:",
+    "    def run(self):",
+    "        def helper(): pass",
+    "    async def fetch(client): pass",
+    "    @staticmethod",
+    "    def build(): pass",
+    "    @trace",
+    "    async def load(): pass",
+    "    if ready:",
+    "        def guarded(): pass",
+    "    try:",
+    "        @trace",
+    "        def optional(): pass",
+    "    except ImportError: pass",
+    "    class Inner:",
+    "        def nested(self): pass",
+  ].join("\n");
+  assert.deepEqual(
+    leafCaptures(source).filter(([, name]) => name.startsWith("function")),
+    [
+      ["standalone", "function"],
+      ["run", "function.method"],
+      ["helper", "function"],
+      ["fetch", "function.method"],
+      ["build", "function.method"],
+      ["load", "function.method"],
+      ["guarded", "function"],
+      ["optional", "function"],
+      ["nested", "function.method"],
+    ],
+  );
+});
+
 test("Parameter and argument markers keep distinct captures from expression operators", () => {
   const source = [
     "def f(a, /, *, b=1): pass",
@@ -114,6 +151,19 @@ test("Parameter and argument markers keep distinct captures from expression oper
       ["*", "punctuation.special"],
       ["=", "punctuation.delimiter"],
       ["**", "punctuation.special"],
+    ],
+  );
+});
+
+test("Each relative import dot is a delimiter and an expression ellipsis is a constant", () => {
+  const source = "from ...pkg import values\nvalues[...]";
+  assert.deepEqual(
+    leafCaptures(source).filter(([text]) => text === "." || text === "..."),
+    [
+      [".", "punctuation.delimiter"],
+      [".", "punctuation.delimiter"],
+      [".", "punctuation.delimiter"],
+      ["...", "constant.builtin"],
     ],
   );
 });
