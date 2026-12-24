@@ -110,6 +110,13 @@ result = [f'{*value}' for name in items]
 ---
 
 ==================
+A starred replacement value requires a comma in an unevaluated annotation
+:error
+==================
+owner.name: f'{*value}'
+---
+
+==================
 A comprehension target cannot be a lone star
 :error
 ==================
@@ -135,11 +142,41 @@ head = [a, ((*rest))] = source
 
 
 ==================
-Two starred targets at the same unpacking level are rejected
-:error
+An unpacking level keeps each of its starred targets
 ==================
 *first, [a, *nested], *second = *left, *right
 ---
+
+(file
+  (assignment
+    target: (target_list
+      (starred_target
+        (identifier))
+      (list_target
+        (identifier)
+        (starred_target
+          (identifier)))
+      (starred_target
+        (identifier)))
+    value: (expression_list
+      (starred_expression
+        (identifier))
+      (starred_expression
+        (identifier)))))
+
+==================
+A starred subscript is an annotation target without a value
+==================
+items[*index]: int
+---
+
+(file
+  (annotated_assignment
+    target: (subscript
+      object: (identifier)
+      (starred_expression
+        (identifier)))
+    annotation: (identifier)))
 
 
 

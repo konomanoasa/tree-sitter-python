@@ -34,7 +34,7 @@ enum {
   MAX_LEVEL_BYTES = 5 + 5 + 1
 };
 
-enum LineState { BEFORE_LINE, DEDENTING, IN_LINE };
+enum LineState { BEFORE_LINE, DEDENTING, INDENTED, IN_LINE, IN_HEADER };
 
 typedef struct {
   uint8_t levels[STATE_CAPACITY];
@@ -46,7 +46,6 @@ typedef struct {
   enum LineState line;
   bool blank_join;
   bool in_comment;
-  bool inline_try;
   bool barry_as_flufl;
 } Scanner;
 
@@ -55,6 +54,10 @@ static bool horizontal(int32_t c) {
 }
 static bool newline(int32_t c) {
   return c == '\r' || c == '\n';
+}
+
+static bool closing(int32_t c) {
+  return c == ')' || c == ']' || c == '}';
 }
 
 static void advance(TSLexer *lexer) {
@@ -111,20 +114,6 @@ static bool finish(TSLexer *lexer, enum Token token) {
   return emit(lexer, token);
 }
 
-static bool scan_line_end(Scanner *scanner, TSLexer *lexer, const bool *valid) {
-  bool physical = newline(lexer->lookahead);
-  if (scanner->groups) {
-    if (!physical) return false;
-    take_newline(lexer);
-    return finish(lexer, TOK_SPACE);
-  }
-  if (!valid[TOK_NEWLINE]) return false;
-  if (physical) take_newline(lexer);
-  scanner->line = BEFORE_LINE;
-  scanner->inline_try = false;
-  return finish(lexer, TOK_NEWLINE);
-}
-
 static bool scan_continuation(TSLexer *lexer) {
   return take_continuation(lexer) &&
     !lexer->eof(lexer) &&
@@ -177,7 +166,7 @@ static bool continued_indentation(TSLexer *lexer, Indent *indent) {
 }
 
 static unsigned level_size(const uint8_t *end) {
-  return end[-1] >> 1;
+  return end[-1];
 }
 
 static Indent saved_indent(const uint8_t *levels, unsigned size) {
@@ -198,78 +187,16 @@ static bool state_fits(unsigned layout_size, unsigned count) {
     TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
 }
 
-static bool inside_try(const Scanner *scanner) {
-  return scanner->inline_try ||
-    (scanner->layout_size && (scanner->levels[scanner->layout_size - 1] & 1));
-}
-
-static bool push_indent(Scanner *scanner, Indent indent, bool in_try) {
+static bool push_indent(Scanner *scanner, Indent indent) {
   uint8_t level[MAX_LEVEL_BYTES];
   unsigned length = write_number(level, indent.alternate);
   length += write_number(level + length, indent.column - indent.alternate);
   unsigned size = length + 1;
   if (!state_fits(scanner->layout_size + size, scanner->count)) return false;
-  level[length] = (uint8_t)((size << 1) | in_try);
+  level[length] = (uint8_t)size;
   memcpy(scanner->levels + scanner->layout_size, level, size);
   scanner->layout_size += (uint16_t)size;
   return true;
-}
-
-static bool scan_start(Scanner *scanner, TSLexer *lexer, const bool *valid) {
-  bool padded = horizontal(lexer->lookahead);
-  Indent indent = indentation(lexer);
-  if (newline(lexer->lookahead)) {
-    scanner->blank_join = false;
-    take_newline(lexer);
-    return finish(lexer, TOK_SPACE);
-  }
-  if (lexer->lookahead == '#' || (lexer->eof(lexer) && padded))
-    return finish(lexer, TOK_SPACE);
-  bool joined = lexer->lookahead == '\\';
-  if (joined) {
-    if (scanner->blank_join)
-      return padded ? finish(lexer, TOK_SPACE) : scan_continuation(lexer);
-    if (!continued_indentation(lexer, &indent)) return false;
-    if (
-      newline(lexer->lookahead) || lexer->lookahead == '#' || lexer->eof(lexer)
-    ) {
-      scanner->blank_join = true;
-      return emit(lexer, TOK_SPACE);
-    }
-  }
-  bool eof = lexer->eof(lexer);
-  Indent top = saved_indent(scanner->levels, scanner->layout_size);
-  if (
-    scanner->layout_size &&
-    (eof || indent.column < top.column) &&
-    valid[TOK_DEDENT]
-  ) {
-    scanner->layout_size -= level_size(scanner->levels + scanner->layout_size);
-    scanner->line = DEDENTING;
-    return emit(lexer, TOK_DEDENT);
-  }
-  if (eof) return false;
-  enum Token token = TOK_LINE_START;
-  if (indent.column != top.column) {
-    if (
-      indent.column < top.column ||
-      indent.alternate <= top.alternate ||
-      scanner->line == DEDENTING
-    )
-      return false;
-    token = valid[TOK_TRY_SUITE_START] ? TOK_TRY_SUITE_START : TOK_INDENT;
-    if (
-      !valid[token] ||
-      !push_indent(
-        scanner,
-        indent,
-        token == TOK_TRY_SUITE_START || inside_try(scanner)
-      )
-    )
-      return false;
-  } else if (indent.alternate != top.alternate || !valid[token]) return false;
-  scanner->line = IN_LINE;
-  return joined ? emit(lexer, token) : finish(lexer, token);
 }
 
 static bool decimal_digit(int32_t c) {
@@ -300,8 +227,173 @@ static bool quote(int32_t c) {
   return c == '\'' || c == '"';
 }
 
-static bool closing(int32_t c) {
-  return c == ')' || c == ']' || c == '}';
+static enum Token take_keyword(TSLexer *lexer) {
+  char word[sizeof("continue") + 1] = {0};
+  for (size_t length = 0; length < sizeof(word) - 1; ++length) {
+    int32_t c = lexer->lookahead;
+    if (word_end(c)) break;
+    advance(lexer);
+    if (c >= 128) return TOK_IDENTIFIER;
+    word[length] = (char)c;
+  }
+  return keyword_token(word);
+}
+
+static bool clause_keyword(enum Token word) {
+  switch (word) {
+    case TOK_KEYWORD_ELIF:
+    case TOK_KEYWORD_ELSE:
+    case TOK_KEYWORD_EXCEPT:
+    case TOK_KEYWORD_FINALLY:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool header_keyword(enum Token word) {
+  switch (word) {
+    case TOK_KEYWORD_ASYNC:
+    case TOK_KEYWORD_CASE:
+    case TOK_KEYWORD_CLASS:
+    case TOK_KEYWORD_DEF:
+    case TOK_KEYWORD_FOR:
+    case TOK_KEYWORD_IF:
+    case TOK_KEYWORD_MATCH:
+    case TOK_KEYWORD_TRY:
+    case TOK_KEYWORD_WHILE:
+    case TOK_KEYWORD_WITH:
+      return true;
+    default:
+      return clause_keyword(word);
+  }
+}
+
+static enum Token start_line(Scanner *scanner, TSLexer *lexer) {
+  while (
+    word_end(lexer->lookahead) &&
+    !quote(lexer->lookahead) &&
+    !newline(lexer->lookahead) &&
+    lexer->lookahead != '#' &&
+    !lexer->eof(lexer)
+  )
+    advance(lexer);
+  enum Token word = take_keyword(lexer);
+  scanner->line = header_keyword(word) ? IN_HEADER : IN_LINE;
+  return word;
+}
+
+static bool deeper(const Scanner *scanner, uint64_t column) {
+  return column > saved_indent(scanner->levels, scanner->layout_size).column;
+}
+
+static bool takes_next_line(TSLexer *lexer, const bool *valid) {
+  if (word_end(lexer->lookahead) || decimal_digit(lexer->lookahead))
+    return true;
+  return valid[take_keyword(lexer)] ||
+    quote(lexer->lookahead) ||
+    valid[TOK_FUTURE_FEATURE_START];
+}
+
+static uint64_t next_column(TSLexer *lexer) {
+  for (;;) {
+    uint64_t column = indentation(lexer).column;
+    if (!newline(lexer->lookahead) && lexer->lookahead != '#') return column;
+    while (!newline(lexer->lookahead) && !lexer->eof(lexer)) advance(lexer);
+    take_newline(lexer);
+  }
+}
+
+static bool scan_line_end(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  take_newline(lexer);
+  lexer->mark_end(lexer);
+  if (scanner->groups) {
+    uint64_t column = indentation(lexer).column;
+    while (newline(lexer->lookahead)) {
+      take_newline(lexer);
+      column = indentation(lexer).column;
+    }
+    if (!lexer->eof(lexer)) {
+      lexer->mark_end(lexer);
+      return (deeper(scanner, column) || takes_next_line(lexer, valid)) &&
+        emit(lexer, TOK_SPACE);
+    }
+  } else if (!valid[TOK_BLOCK_NEWLINE] && !lexer->eof(lexer)) return false;
+  enum Token token = TOK_NEWLINE;
+  if (!valid[TOK_NEWLINE]) {
+    next_column(lexer);
+    if (!lexer->eof(lexer)) token = TOK_BLOCK_NEWLINE;
+  }
+  scanner->line = BEFORE_LINE;
+  return emit(lexer, token);
+}
+
+static bool scan_broken_line_end(Scanner *scanner, TSLexer *lexer) {
+  take_newline(lexer);
+  lexer->mark_end(lexer);
+  bool deep = deeper(scanner, next_column(lexer)) && !lexer->eof(lexer);
+  if (scanner->groups && (deep || closing(lexer->lookahead)))
+    return emit(lexer, TOK_SPACE);
+  bool body = deep && scanner->line == IN_HEADER;
+  scanner->line = BEFORE_LINE;
+  return emit(lexer, body ? TOK_BLOCK_NEWLINE : TOK_NEWLINE);
+}
+
+static bool scan_start(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  bool padded = horizontal(lexer->lookahead);
+  Indent indent = indentation(lexer);
+  if (newline(lexer->lookahead)) {
+    scanner->blank_join = false;
+    take_newline(lexer);
+    return finish(lexer, TOK_SPACE);
+  }
+  if (lexer->lookahead == '#' || (lexer->eof(lexer) && padded))
+    return finish(lexer, TOK_SPACE);
+  bool joined = lexer->lookahead == '\\';
+  if (joined) {
+    if (scanner->blank_join)
+      return padded ? finish(lexer, TOK_SPACE) : scan_continuation(lexer);
+    if (!continued_indentation(lexer, &indent)) return false;
+    if (
+      newline(lexer->lookahead) || lexer->lookahead == '#' || lexer->eof(lexer)
+    ) {
+      scanner->blank_join = true;
+      return emit(lexer, TOK_SPACE);
+    }
+  }
+  bool eof = lexer->eof(lexer);
+  Indent top = saved_indent(scanner->levels, scanner->layout_size);
+  bool unfinished = valid[TOK_LINE_START] != valid[TOK_OUTER_LINE_START];
+  if (
+    scanner->layout_size &&
+    (eof || indent.column < top.column) &&
+    (valid[TOK_DEDENT] || (eof && unfinished))
+  ) {
+    scanner->layout_size -= level_size(scanner->levels + scanner->layout_size);
+    scanner->line = DEDENTING;
+    return emit(lexer, TOK_DEDENT);
+  }
+  if (eof) return false;
+  if (!joined) lexer->mark_end(lexer);
+  if (indent.column > top.column) {
+    if (
+      indent.alternate <= top.alternate ||
+      !valid[TOK_INDENT] ||
+      !push_indent(scanner, indent)
+    )
+      return false;
+    scanner->line = INDENTED;
+    return emit(lexer, TOK_INDENT);
+  }
+  if (indent.column < top.column || indent.alternate != top.alternate)
+    return false;
+  enum Token token =
+    scanner->line == DEDENTING ? TOK_OUTER_LINE_START : TOK_LINE_START;
+  if (clause_keyword(start_line(scanner, lexer)) && valid[TOK_CLAUSE_START])
+    token = TOK_CLAUSE_START;
+  if (valid[TOK_OUTER_LINE_START] && !valid[TOK_LINE_START])
+    scanner->line = IN_HEADER;
+  return valid[token] && emit(lexer, token);
 }
 
 static char normalized_letter(int32_t c) {
@@ -316,42 +408,10 @@ static bool matches_import_name(TSLexer *lexer, const char *name) {
   return !*name;
 }
 
-enum ImportWord { NO_NAME, MODULE_NAME, FUTURE_NAME, IMPORT_WORD };
-
-static enum ImportWord import_word(TSLexer *lexer) {
-  int32_t c = lexer->lookahead;
-  if (word_end(c) || decimal_digit(c)) return NO_NAME;
-  if (c == 'i' && take_word(lexer, "import")) return IMPORT_WORD;
-  if (c == '_' && matches_import_name(lexer, "__future__")) return FUTURE_NAME;
-  while (!word_end(lexer->lookahead)) advance(lexer);
-  return MODULE_NAME;
-}
-
 static bool lazy_import_follows(TSLexer *lexer) {
   if (!skip_joined_space(lexer)) return false;
-  if (lexer->lookahead == 'i') return take_word(lexer, "import");
-  if (!take_word(lexer, "from")) return false;
-  if (!skip_joined_space(lexer)) return false;
-  bool relative = lexer->lookahead == '.';
-  while (lexer->lookahead == '.') {
-    advance(lexer);
-    if (!skip_joined_space(lexer)) return false;
-  }
-  enum ImportWord word = import_word(lexer);
-  bool future = !relative && word == FUTURE_NAME;
-  if (word != IMPORT_WORD) {
-    if (word == NO_NAME || !skip_joined_space(lexer)) return false;
-    while (lexer->lookahead == '.') {
-      future = false;
-      advance(lexer);
-      if (!skip_joined_space(lexer)) return false;
-      word = import_word(lexer);
-      if (word == NO_NAME || word == IMPORT_WORD || !skip_joined_space(lexer))
-        return false;
-    }
-    if (!take_word(lexer, "import")) return false;
-  } else if (!relative) return false;
-  return !future && skip_joined_space(lexer) && lexer->lookahead != '*';
+  return lexer->lookahead == 'i' ? take_word(lexer, "import")
+                                 : take_word(lexer, "from");
 }
 
 static bool push_frame(Scanner *scanner, Frame frame) {
@@ -584,7 +644,7 @@ static bool scan_string_open(Scanner *scanner, TSLexer *lexer, uint8_t prefix) {
 }
 
 static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid) {
-  char name[sizeof("__debug__") + 1] = {0};
+  char name[sizeof("continue") + 1] = {0};
   size_t length = 0;
   bool ascii = true;
   int32_t next;
@@ -613,7 +673,6 @@ static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   if (
     ascii &&
     valid[TOK_LAZY_IMPORT] &&
-    !inside_try(scanner) &&
     !strcmp(name, "lazy") &&
     (horizontal(next) || next == '\\') &&
     lazy_import_follows(lexer)
@@ -621,7 +680,6 @@ static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     return emit(lexer, TOK_LAZY_IMPORT);
   enum Token token = ascii ? keyword_token(name) : TOK_IDENTIFIER;
   if (ascii && !strcmp(name, "_")) token = TOK_UNDERSCORE;
-  else if (!strcmp(name, "__debug__")) token = TOK_DEBUG_IDENTIFIER;
   return valid[token] && emit(lexer, token);
 }
 
@@ -668,6 +726,18 @@ static bool scan_unicode_name(TSLexer *lexer, int32_t quote_char) {
   }
 }
 
+static unsigned format_depth(const Scanner *scanner, unsigned count) {
+  unsigned depth = 0;
+  while (depth < count && (scanner->frames[count - depth - 1].flags & FORMAT))
+    ++depth;
+  return depth;
+}
+
+static void pop_string(Scanner *scanner) {
+  while (scanner->frames[scanner->count - 1].flags & FORMAT) pop_frame(scanner);
+  pop_frame(scanner);
+}
+
 static bool scan_brace(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   const Frame *top = &scanner->frames[scanner->count - 1];
   bool format = (top->flags & FORMAT) != 0;
@@ -686,13 +756,7 @@ static bool scan_brace(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     return finish(lexer, TOK_FIELD_CLOSE);
   }
   if (!valid[TOK_FIELD_OPEN] || scanner->groups == UINT16_MAX) return false;
-  unsigned depth = 0;
-  while (
-    depth < scanner->count &&
-    (scanner->frames[scanner->count - depth - 1].flags & FORMAT)
-  )
-    ++depth;
-  if (depth >= MAX_FIELD_DEPTH) return false;
+  if (format_depth(scanner, scanner->count) >= MAX_FIELD_DEPTH) return false;
   Frame field = {
     .flags = (top->flags & ~(FORMAT | AFTER_CHILD)) | FIELD,
     .quote = top->quote,
@@ -753,8 +817,8 @@ static bool scan_literal(Scanner *scanner, TSLexer *lexer, const bool *valid) {
       } while (count < length && lexer->lookahead == c);
       if (count == length) {
         if (has_text) return emit(lexer, content);
-        if (format || !valid[TOK_STRING_CLOSE]) return false;
-        pop_frame(scanner);
+        if (!valid[TOK_STRING_CLOSE]) return false;
+        pop_string(scanner);
         return finish(lexer, TOK_STRING_CLOSE);
       }
     } else if (c == '\\') {
@@ -780,9 +844,9 @@ static bool scan_literal(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     has_text = true;
   }
   if (has_text) return finish(lexer, content);
-  if (valid[TOK_RECOVERY] && !format && newline(c)) {
-    pop_frame(scanner);
-    return scan_line_end(scanner, lexer, valid);
+  if (valid[TOK_RECOVERY] && newline(c)) {
+    pop_string(scanner);
+    return scan_broken_line_end(scanner, lexer);
   }
   return (top->flags & INTERPOLATED) &&
     (c == '{' || c == '}') &&
@@ -834,15 +898,6 @@ static enum Token delimiter_token(int32_t c) {
   }
 }
 
-static bool
-scan_group_close(Scanner *scanner, TSLexer *lexer, enum Token token) {
-  --scanner->groups;
-  advance(lexer);
-  lexer->mark_end(lexer);
-  if (token == TOK_CLOSE_PAREN && !scanner->groups) skip_joined_space(lexer);
-  return emit(lexer, token);
-}
-
 static bool conversion_name(TSLexer *lexer) {
   int32_t c = take_scalar(lexer);
   char name = identifier_start(c) ? normalized_letter(c) : '?';
@@ -869,13 +924,10 @@ static bool scan_code(
     return scan_line_end(scanner, lexer, valid);
   if (c == '\\')
     return valid[TOK_LINE_CONTINUATION] && scan_continuation(lexer);
-  if (valid[TOK_TRY_SUITE_START]) {
-    scanner->inline_try = true;
-    return emit(lexer, TOK_TRY_SUITE_START);
-  }
+  if (valid[TOK_INLINE_SUITE_START]) return emit(lexer, TOK_INLINE_SUITE_START);
   if (valid[TOK_ORDINARY_MODULE_START] || valid[TOK_FUTURE_MODULE_START]) {
     bool future = c == '_' &&
-      import_word(lexer) == FUTURE_NAME &&
+      matches_import_name(lexer, "__future__") &&
       skip_joined_space(lexer) &&
       lexer->lookahead != '.';
     enum Token token =
@@ -898,6 +950,12 @@ static bool scan_code(
     if (!valid[TOK_EXPRESSION_COLON]) return false;
     advance(lexer);
     return lexer->lookahead != '=' && finish(lexer, TOK_EXPRESSION_COLON);
+  }
+  if (field_level && c == '=' && valid[TOK_DEBUG_EQUAL]) {
+    advance(lexer);
+    return lexer->lookahead != '=' &&
+      format_depth(scanner, scanner->count - 1) + 1 < MAX_FIELD_DEPTH &&
+      finish(lexer, TOK_DEBUG_EQUAL);
   }
   if (field_level && c == '!' && valid[TOK_CONVERSION_START]) {
     advance(lexer);
@@ -925,10 +983,15 @@ static bool scan_code(
   enum Token token = delimiter_token(c);
   if (token == TOKEN_COUNT) return scan_word(scanner, lexer, valid);
   if (!valid[token]) return false;
-  if (closing(c))
-    return scanner->groups &&
-      !field_level &&
-      scan_group_close(scanner, lexer, token);
+  if (closing(c)) {
+    bool open = scanner->groups && !field_level;
+    if (!open && valid[TOK_RECOVERY]) return false;
+    if (open && !valid[TOK_RECOVERY]) --scanner->groups;
+    advance(lexer);
+    lexer->mark_end(lexer);
+    if (token == TOK_CLOSE_PAREN && !scanner->groups) skip_joined_space(lexer);
+    return emit(lexer, token);
+  }
   if (scanner->groups == UINT16_MAX) return false;
   ++scanner->groups;
   advance(lexer);
@@ -950,8 +1013,7 @@ tree_sitter_python_external_scanner_serialize(void *payload, char *buffer) {
   buffer[0] = (char)scanner->line;
   buffer[1] = (char)(scanner->blank_join |
     (scanner->in_comment << 1) |
-    (scanner->inline_try << 2) |
-    (scanner->barry_as_flufl << 3));
+    (scanner->barry_as_flufl << 2));
   memcpy(buffer + 2, &scanner->groups, sizeof(scanner->groups));
   buffer[4] = (char)scanner->count;
   buffer[5] = (char)scanner->prefix;
@@ -983,8 +1045,8 @@ void tree_sitter_python_external_scanner_deserialize(
   if (
     length < HEADER_BYTES ||
     length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE ||
-    (uint8_t)buffer[0] > IN_LINE ||
-    (uint8_t)buffer[1] > 15 ||
+    (uint8_t)buffer[0] > IN_HEADER ||
+    (uint8_t)buffer[1] > 7 ||
     state_size(0, (uint8_t)buffer[4]) > length
   ) {
     *scanner = (Scanner){0};
@@ -1006,8 +1068,7 @@ void tree_sitter_python_external_scanner_deserialize(
   scanner->line = (enum LineState)buffer[0];
   scanner->blank_join = (buffer[1] & 1) != 0;
   scanner->in_comment = (buffer[1] & 2) != 0;
-  scanner->inline_try = (buffer[1] & 4) != 0;
-  scanner->barry_as_flufl = (buffer[1] & 8) != 0;
+  scanner->barry_as_flufl = (buffer[1] & 4) != 0;
   memcpy(&scanner->groups, buffer + 2, sizeof(scanner->groups));
   scanner->count = count;
   scanner->prefix = (uint8_t)buffer[5];
@@ -1021,23 +1082,34 @@ bool tree_sitter_python_external_scanner_scan(
 ) {
   Scanner *scanner = payload;
   if (!scanner) return false;
+  // Discard unmatched brackets and strings left by recovery.
+  if ((valid[TOK_BLOCK_NEWLINE] && !valid[TOK_RECOVERY]) || lexer->eof(lexer)) {
+    scanner->groups = 0;
+    scanner->count = 0;
+  }
   Frame *top = scanner->count ? &scanner->frames[scanner->count - 1] : NULL;
   uint8_t prefix = scanner->prefix;
   scanner->prefix = 0;
   lexer->mark_end(lexer);
   if (scanner->in_comment) return scan_comment(scanner, lexer, valid);
   if (top && !(top->flags & FIELD)) return scan_literal(scanner, lexer, valid);
+  if (scanner->line == INDENTED) {
+    start_line(scanner, lexer);
+    return valid[TOK_FIRST_LINE_START] && emit(lexer, TOK_FIRST_LINE_START);
+  }
   if (valid[TOK_RECOVERY]) {
     int32_t c = lexer->lookahead;
-    if (lexer->eof(lexer)) return false;
-    if (scanner->groups && (horizontal(c) || newline(c))) return false;
-    if (scanner->line == IN_LINE && (high_surrogate(c) || identifier_start(c)))
-      return scan_word(scanner, lexer, valid);
+    if (scanner->line >= IN_LINE) {
+      if (scanner->groups && horizontal(c)) return false;
+      if (newline(c)) return scan_broken_line_end(scanner, lexer);
+      if (high_surrogate(c) || identifier_start(c))
+        return scan_word(scanner, lexer, valid);
+    }
     static const bool recovery_tokens[TOKEN_COUNT] = {
       [TOK_LINE_START] = true,
+      [TOK_OUTER_LINE_START] = true,
+      [TOK_CLAUSE_START] = true,
       [TOK_DEDENT] = true,
-      [TOK_NEWLINE] = true,
-      [TOK_SPACE] = true,
       [TOK_LINE_CONTINUATION] = true,
       [TOK_CLOSE_PAREN] = true,
       [TOK_CLOSE_BRACKET] = true,
@@ -1045,6 +1117,7 @@ bool tree_sitter_python_external_scanner_scan(
       [TOK_FIELD_CLOSE] = true,
       [TOK_STRING_OPEN] = true,
       [TOK_COMMENT_MARKER] = true,
+      [TOK_RECOVERY] = true,
     };
     valid = recovery_tokens;
   }

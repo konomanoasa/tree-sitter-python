@@ -56,14 +56,18 @@ if a:
           (decimal_digits))))))
 
 ==================
-An explicitly joined comment-only line does not dedent its surrounding suite
+Explicitly joined comment-only lines do not dedent their surrounding suite
 ==================
 if ready:
     start()
 \
   \
   # same suite
-    finish()
+    pause()
+  \
+  # same suite
+    \
+finish()
 else: pass
 ---
 
@@ -80,6 +84,15 @@ else: pass
       (comment
         (comment_marker)
         (comment_content))
+      (expression_statement
+        (call
+          function: (identifier)
+          arguments: (argument_list)))
+      (line_continuation)
+      (comment
+        (comment_marker)
+        (comment_content))
+      (line_continuation)
       (expression_statement
         (call
           function: (identifier)
@@ -130,6 +143,51 @@ if x:
       (line_continuation)
       (pass_statement)
       (pass_statement))))
+
+==================
+Lines in brackets can start left of their block with any token that may follow
+==================
+from __future__ import (
+annotations)
+if a:
+    x = (b
+or é)
+    y = ['c'
+r'd',
+ũf,
+match]
+---
+
+(file
+  (from_import_statement
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier)))
+  (if_statement
+    condition: (identifier)
+    body: (suite
+      (assignment
+        target: (identifier)
+        value: (parenthesized_expression
+          (boolean_expression
+            left: (identifier)
+            right: (identifier))))
+      (assignment
+        target: (identifier)
+        value: (list
+          (concatenated_string
+            (string_literal
+              (string_open)
+              (string_content)
+              (string_close))
+            (string_literal
+              (string_prefix)
+              (string_open)
+              (string_content)
+              (string_close)))
+          (identifier)
+          (identifier))))))
 
 ==================
 An if header requires a suite before else

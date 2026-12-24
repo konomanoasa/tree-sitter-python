@@ -75,9 +75,9 @@ test("Soft keywords, method calls and formatted strings retain their contextual 
   );
 });
 
-function leafCaptures(source) {
+function leafCaptures(source, { broken = false } = {}) {
   const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
+  assert.equal(root.hasError, broken);
   const query = new Parser.Query(python, python.HIGHLIGHTS_QUERY);
   const final = new Map();
   for (const { node, name } of query.captures(root)) {
@@ -182,6 +182,94 @@ test("Generator returns, loop transfers and type parameters use their declaratio
       ["await", "keyword.coroutine"],
     ],
   );
+});
+
+test("Keywords shared by several constructs take the capture of their owner", () => {
+  const source = [
+    "from a import b as c",
+    "import d as e",
+    "for x in xs: pass\nelse: pass",
+    "while x: pass\nelse: pass",
+    "try: raise x from y\nexcept E as e: pass\nelse: pass",
+    "try: pass\nexcept* E as e: pass",
+    "if x: pass\nelse: y = a if b else c",
+    "with x as y: pass",
+    "match x:\n    case [y] as z if y: pass",
+    "[x for x in xs if x]",
+  ].join("\n");
+  assert.deepEqual(
+    leafCaptures(source).filter(([text]) =>
+      ["as", "else", "from", "if"].includes(text),
+    ),
+    [
+      ["from", "keyword.import"],
+      ["as", "keyword.import"],
+      ["as", "keyword.import"],
+      ["else", "keyword.repeat"],
+      ["else", "keyword.repeat"],
+      ["from", "keyword.exception"],
+      ["as", "keyword.exception"],
+      ["else", "keyword.exception"],
+      ["as", "keyword.exception"],
+      ["if", "keyword.conditional"],
+      ["else", "keyword.conditional"],
+      ["if", "keyword.conditional.ternary"],
+      ["else", "keyword.conditional.ternary"],
+      ["as", "keyword"],
+      ["as", "keyword"],
+      ["if", "keyword.conditional"],
+      ["if", "keyword.conditional"],
+    ],
+  );
+});
+
+test("Tokens without their owner keep only the capture that every owner shares", () => {
+  for (const { source, expected } of [
+    {
+      source: "from a import (",
+      expected: [
+        ["from", "keyword"],
+        ["a", "module"],
+        ["import", "keyword.import"],
+        ["(", "punctuation.bracket"],
+      ],
+    },
+    {
+      source: "x: a else",
+      expected: [
+        ["x", "variable"],
+        [":", "punctuation.delimiter"],
+        ["a", "variable"],
+        ["else", "keyword"],
+      ],
+    },
+    {
+      source: "x in",
+      expected: [
+        ["x", "variable"],
+        ["in", "keyword"],
+      ],
+    },
+    {
+      source: "x = 0b",
+      expected: [
+        ["x", "variable"],
+        ["0b", "number"],
+      ],
+    },
+    { source: "x = {**", expected: [["x", "variable"]] },
+    { source: "x.", expected: [["x", "variable"]] },
+    {
+      source: "'\\N'",
+      expected: [
+        ["'", "punctuation.delimiter"],
+        ["\\N", "string.escape"],
+        ["'", "punctuation.delimiter"],
+      ],
+    },
+  ]) {
+    assert.deepEqual(leafCaptures(source, { broken: true }), expected, source);
+  }
 });
 
 test("Loop headers and membership comparisons distinguish each in keyword", () => {

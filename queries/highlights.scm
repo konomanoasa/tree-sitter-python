@@ -12,24 +12,17 @@
 ] @string
 
 [
-  (string_open)
-  (string_close)
-] @punctuation.delimiter
-
-[
   (escape_sequence
     !digits)
   (escape_digits)
   (escaped_brace)
+  (unicode_name)
+  "\\"
+  "\\N"
+  "\\U"
+  "\\u"
+  "\\x"
 ] @string.escape
-
-(escape_sequence
-  [
-    "\\"
-    "\\x"
-    "\\u"
-    "\\U"
-  ] @string.escape)
 
 [
   "True"
@@ -38,17 +31,33 @@
 
 (none) @constant.builtin
 
-(ellipsis
-  "..." @constant.builtin)
+[
+  (binary_digits)
+  (octal_digits)
+  (decimal_digits)
+  (hex_digits)
+  "0b"
+  "0B"
+  "0o"
+  "0O"
+  "0x"
+  "0X"
+  "e"
+  "E"
+  "j"
+  "J"
+] @number
 
-(wildcard_pattern
-  "_" @character.special)
+(conversion_name) @character.special
 
 [
-  "assert"
   "as"
+  "assert"
   "del"
+  "else"
+  "from"
   "global"
+  "in"
   "nonlocal"
   "with"
   (break_statement)
@@ -59,7 +68,6 @@
 [
   "if"
   "elif"
-  "else"
   "match"
   "case"
 ] @keyword.conditional
@@ -96,10 +104,7 @@
   "finally"
 ] @keyword.exception
 
-[
-  "from"
-  "import"
-] @keyword.import
+"import" @keyword.import
 
 "lazy" @keyword.modifier
 
@@ -108,18 +113,11 @@
   "or"
   "not"
   "is"
-  "in"
 ] @keyword.operator
 
 [
-  "+"
-  "-"
-  "*"
-  "**"
-  "/"
   "//"
   "%"
-  "@"
   "&"
   "|"
   "^"
@@ -133,7 +131,6 @@
   "=="
   "!="
   "<>"
-  "="
   ":="
   "+="
   "-="
@@ -156,30 +153,142 @@
   ")"
   "["
   "]"
-  "{"
-  "}"
 ] @punctuation.bracket
 
-(named_unicode_escape
-  _ @string.escape)
-
 [
-  "."
+  (string_open)
+  (string_close)
   ","
   ":"
   ";"
 ] @punctuation.delimiter
 
-(from_import_statement
-  "*" @character.special)
+[
+  (line_continuation)
+  "!"
+] @punctuation.special
 
-(except_group_clause
-  "*" @keyword.exception)
-
-(relative_module
-  "..." @punctuation.delimiter)
+(if_statement
+  (else_clause
+    "else" @keyword.conditional))
 
 [
+  (for_statement
+    (else_clause
+      "else" @keyword.repeat))
+  (while_statement
+    (else_clause
+      "else" @keyword.repeat))
+  (for_statement
+    "in" @keyword.repeat)
+  (for_clause
+    "in" @keyword.repeat)
+]
+
+[
+  (try_statement
+    (else_clause
+      "else" @keyword.exception))
+  (except_clause
+    "as" @keyword.exception)
+  (except_group_clause
+    [
+      "*"
+      "as"
+    ] @keyword.exception)
+  (raise_statement
+    "from" @keyword.exception)
+]
+
+[
+  (from_import_statement
+    "from" @keyword.import)
+  (from_import_item
+    "as" @keyword.import)
+  (import_item
+    "as" @keyword.import)
+]
+
+(yield_expression
+  "from" @keyword.return)
+
+(conditional_expression
+  [
+    "if"
+    "else"
+  ] @keyword.conditional.ternary)
+
+(comparison
+  "in" @keyword.operator)
+
+[
+  (binary_expression
+    [
+      "+"
+      "-"
+      "*"
+      "**"
+      "/"
+      "@"
+    ] @operator)
+  (unary_expression
+    [
+      "+"
+      "-"
+    ] @operator)
+  (literal_pattern
+    [
+      "+"
+      "-"
+    ] @operator)
+  (assignment
+    "=" @operator)
+  (annotated_assignment
+    "=" @operator)
+  (type_alias_statement
+    "=" @operator)
+]
+
+[
+  (dictionary
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (dictionary_comprehension
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (mapping_pattern
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (set
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (set_comprehension
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+]
+
+[
+  (attribute
+    "." @punctuation.delimiter)
+  (dotted_name
+    "." @punctuation.delimiter)
+  (value_pattern
+    "." @punctuation.delimiter)
+  (relative_module
+    [
+      "."
+      "..."
+    ] @punctuation.delimiter)
   (parameters
     [
       "*"
@@ -224,29 +333,49 @@
     "*" @punctuation.special)
   (mapping_argument
     "**" @punctuation.special)
+  (replacement_field
+    [
+      "{"
+      "}"
+      "="
+    ] @punctuation.special)
 ]
+
+(ellipsis
+  "..." @constant.builtin)
 
 [
-  (for_statement
-    "in" @keyword.repeat)
-  (for_clause
-    "in" @keyword.repeat)
+  (from_import_statement
+    "*" @character.special)
+  (wildcard_pattern
+    "_" @character.special)
 ]
 
-(integer
+(decorator
+  "@" @attribute)
+
+(named_unicode_escape
   [
-    (binary_digits)
-    (octal_digits)
-    (decimal_digits)
-    (hex_digits)
-    "0b"
-    "0B"
-    "0o"
-    "0O"
-    "0x"
-    "0X"
-    "_"
-  ] @number)
+    "{"
+    "}"
+  ] @string.escape)
+
+[
+  (integer
+    "_" @number)
+  (imaginary
+    [
+      "."
+      "_"
+    ] @number)
+  (imaginary
+    (exponent_part
+      [
+        "+"
+        "-"
+        "_"
+      ] @number))
+]
 
 (float
   [
@@ -254,15 +383,6 @@
     "."
     "_"
   ] @number.float)
-
-(imaginary
-  [
-    (decimal_digits)
-    "."
-    "_"
-    "j"
-    "J"
-  ] @number)
 
 (float
   (exponent_part
@@ -274,46 +394,6 @@
       "-"
       "_"
     ] @number.float))
-
-(imaginary
-  (exponent_part
-    [
-      (decimal_digits)
-      "e"
-      "E"
-      "+"
-      "-"
-      "_"
-    ] @number))
-
-(line_continuation) @punctuation.special
-
-(conditional_expression
-  [
-    "if"
-    "else"
-  ] @keyword.conditional.ternary)
-
-(raise_statement
-  "from" @keyword.exception)
-
-(yield_expression
-  "from" @keyword.return)
-
-(decorator
-  "@" @attribute)
-
-(replacement_field
-  [
-    "{"
-    "}"
-    "="
-  ] @punctuation.special)
-
-(conversion
-  "!" @punctuation.special)
-
-(conversion_name) @character.special
 
 (dotted_name
   (identifier) @module)

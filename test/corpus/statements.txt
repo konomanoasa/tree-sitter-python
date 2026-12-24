@@ -96,6 +96,45 @@ with ((left, right),): pass
       (pass_statement))))
 
 ==================
+Parentheses around one manager form an item list unless a target or suffix follows
+==================
+with (lock): pass
+with ((pool.lock)): pass
+with (lock) as held: pass
+with (pool).lock: pass
+---
+
+(file
+  (with_statement
+    (with_item
+      value: (identifier))
+    body: (suite
+      (pass_statement)))
+  (with_statement
+    (with_item
+      value: (parenthesized_expression
+        (attribute
+          object: (identifier)
+          name: (identifier))))
+    body: (suite
+      (pass_statement)))
+  (with_statement
+    (with_item
+      value: (parenthesized_expression
+        (identifier))
+      target: (identifier))
+    body: (suite
+      (pass_statement)))
+  (with_statement
+    (with_item
+      value: (attribute
+        object: (parenthesized_expression
+          (identifier))
+        name: (identifier)))
+    body: (suite
+      (pass_statement))))
+
+==================
 Name declarations and deletion retain separate statements on one logical line
 ==================
 global count, total; nonlocal rows; del rows[0]; assert count, total
@@ -265,43 +304,110 @@ except* E,: pass
         (pass_statement)))))
 
 ==================
-A nested try body cannot contain a lazy import
-:error
+A nested try body retains a lazy import and its alias
 ==================
 try:
     if ready: lazy import a as b
 except* E: pass
+
 ---
 
+(file
+  (try_statement
+    body: (suite
+      (if_statement
+        condition: (identifier)
+        body: (suite
+          (import_statement
+            (import_item
+              name: (dotted_name
+                (identifier))
+              alias: (identifier))))))
+    (except_group_clause
+      type: (identifier)
+      body: (suite
+        (pass_statement)))))
+
 ==================
-An exception group handler cannot contain a lazy from import
-:error
+An exception group handler retains a relative lazy import
 ==================
 try: pass
 except* E: lazy from .p import q
+
 ---
 
+(file
+  (try_statement
+    body: (suite
+      (pass_statement))
+    (except_group_clause
+      type: (identifier)
+      body: (suite
+        (from_import_statement
+          module: (relative_module
+            (dotted_name
+              (identifier)))
+          (from_import_item
+            name: (identifier)))))))
+
 ==================
-A try else suite cannot contain a lazy import
-:error
+A try else suite distinguishes the module lazy from the modifier
 ==================
 try: pass
 except E: pass
 else: import lazy; lazy import c
+
 ---
 
+(file
+  (try_statement
+    body: (suite
+      (pass_statement))
+    (except_clause
+      type: (identifier)
+      body: (suite
+        (pass_statement)))
+    (else_clause
+      body: (suite
+        (import_statement
+          (import_item
+            name: (dotted_name
+              (identifier))))
+        (import_statement
+          (import_item
+            name: (dotted_name
+              (identifier))))))))
+
 ==================
-A finally suite cannot contain a lazy from import
-:error
+A finally suite keeps its lazy import separate from the following statement
 ==================
 try: pass
 finally:
     lazy = 1
     lazy from pkg import name
 lazy import outside
+
 ---
 
-
+(file
+  (try_statement
+    body: (suite
+      (pass_statement))
+    (finally_clause
+      body: (suite
+        (assignment
+          target: (identifier)
+          value: (integer
+            (decimal_digits)))
+        (from_import_statement
+          module: (dotted_name
+            (identifier))
+          (from_import_item
+            name: (identifier))))))
+  (import_statement
+    (import_item
+      name: (dotted_name
+        (identifier)))))
 
 ==================
 A decorated generic function keeps its annotation and positional-only parameter
@@ -329,11 +435,45 @@ def f[T](x: T, /) -> T: return x
           value: (identifier))))))
 
 ==================
-A type parameter without a default cannot follow a defaulted one
-:error
+A type parameter without a default may follow a defaulted one
 ==================
 class Box[T = int, *Ts]: pass
 ---
+
+(file
+  (class_definition
+    name: (identifier)
+    (type_parameters
+      (type_parameter
+        name: (identifier)
+        default: (identifier))
+      (type_parameter
+        name: (identifier)))
+    body: (suite
+      (pass_statement))))
+
+==================
+A bare except clause may precede a typed one
+==================
+try: a
+except: b
+except E: c
+---
+
+(file
+  (try_statement
+    body: (suite
+      (expression_statement
+        (identifier)))
+    (default_except_clause
+      body: (suite
+        (expression_statement
+          (identifier))))
+    (except_clause
+      type: (identifier)
+      body: (suite
+        (expression_statement
+          (identifier))))))
 
 ==================
 A star import cannot be lazy
@@ -343,20 +483,32 @@ lazy from m import *
 ---
 
 ==================
-An absolute future import cannot be lazy
-:error
+A lazy import retains the absolute module named __future__
 ==================
 lazy from __future__ import annotations
+
 ---
 
+(file
+  (from_import_statement
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier))))
+
 ==================
-A normalized absolute future import cannot be lazy
-:error
+A lazy import keeps the spelling of a normalized future module
 ==================
 lazy from __ｆｕｔｕｒｅ__ import annotations
+
 ---
 
-
+(file
+  (from_import_statement
+    module: (dotted_name
+      (identifier))
+    (from_import_item
+      name: (identifier))))
 
 ==================
 A return annotation arrow requires a type

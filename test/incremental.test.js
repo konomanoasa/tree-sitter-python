@@ -56,8 +56,8 @@ test("Unpacking edits restore lists, comparisons and legal assignment targets", 
   for (const [prefix, intact, damaged, suffix] of [
     ["", "a, b", "1", " = values"],
     ["head = ", "x", "(x + y)", " = values"],
-    ["[a, ", "b", "*b", ", *c] = values"],
-    ["*a, *b, c ", "==", "=", " 1"],
+    ["[a, ", "b", "(*b)", ", *c] = values"],
+    ["*a, b + c ", "==", "=", " 1"],
     ["", "a", "*a", " += b"],
     ["return *items", ",", ""],
     ["yield *xs", ",", ""],
@@ -82,7 +82,7 @@ test("Repairing pattern items restores their capture names and nesting", () => {
     ["match val:\n    case C(", "x=value", "**value", "): pass"],
     ["match val:\n    case C(", "a", "*a", "): pass"],
     ["match val:\n    case ", "{**rest}", "[**rest]", ": pass"],
-    ["match val:\n    case [*first, ", "[*rest]", "*rest", "]: pass"],
+    ["match val:\n    case [*first, ", "[*rest]", "(*rest)", "]: pass"],
   ])
     repair(prefix, intact, damaged, suffix);
 });
@@ -119,6 +119,29 @@ test("A sequence of edits across CR-delimited suites can be repaired", () => {
   edit(0, 29, " ", "", true);
   edit(0, 30, ":", "\r  a", true);
   assert.equal(edit(0, 14, ":", ":\r").hasError, false);
+});
+
+test("An edit at the start of a top-level line reads only the lines around it again", () => {
+  const lines = Array.from({ length: 100 }, (_, row) => `x${row} = a\n`);
+  const source = lines.join("");
+  for (const [removed, inserted, expected] of [
+    ["", "y = b\n", [49, 50, 51]],
+    ["", "# c\n", [49, 50, 51]],
+    ["", "\n", [49, 50, 51]],
+    ["x50", "y", [49, 50]],
+    [lines[50], "", [49, 50]],
+  ]) {
+    const parser = createParser();
+    const tree = parser.parse(source);
+    const edited = editSource(tree, source, 50, 0, removed, inserted);
+    const rows = new Set();
+    parser.parse((index) => {
+      const end = edited.indexOf("\n", index) + 1;
+      if (end) rows.add(edited.slice(0, index).split("\n").length - 1);
+      return edited.slice(index, end || undefined);
+    }, tree);
+    assert.deepEqual([...rows], expected, JSON.stringify([removed, inserted]));
+  }
 });
 
 test("Moving the header colon distinguishes a walrus condition from a damaged suite", () => {
@@ -242,19 +265,28 @@ test("Repairing statement headers restores the condition, target, annotation and
 });
 
 test("A suffix after a parenthesized with item list changes its owner", () => {
-  const edit = editHistory("with (a, b): pass");
-  const tuple = edit(0, 11, "", " as pair").descendantsOfType("with_item");
-  assert.equal(tuple.length, 1);
-  assert.equal(tuple[0].childForFieldName("value")?.type, "tuple");
-  assert.deepEqual(
-    edit(0, 11, " as pair", "")
-      .descendantsOfType("with_item")
-      .map((n) => n.text),
-    ["a", "b"],
-  );
+  for (const [list, names, type] of [
+    ["(a, b)", ["a", "b"], "tuple"],
+    ["(a)", ["a"], "parenthesized_expression"],
+  ]) {
+    const edit = editHistory(`with ${list}: pass`);
+    const column = "with ".length + list.length;
+    const values = (root) =>
+      root
+        .descendantsOfType("with_item")
+        .map((item) => item.childForFieldName("value"));
+    assert.deepEqual(
+      values(edit(0, column, "", " as pair")).map((value) => value?.type),
+      [type],
+    );
+    assert.deepEqual(
+      values(edit(0, column, " as pair", "")).map((value) => value?.text),
+      names,
+    );
+  }
 });
 
-test("Lazy imports follow the surrounding suite and the imported module", () => {
+test("Editing lazy imports preserves suite boundaries and leaves future features disabled", () => {
   for (const prefix of [
     "try:\n    ",
     "try:\n    if ready: ",
@@ -263,18 +295,24 @@ test("Lazy imports follow the surrounding suite and the imported module", () => 
     "try: pass\nexcept: ",
     "try: pass\nexcept: pass\nelse: ",
     "try: pass\nfinally: ",
-  ])
-    repair(
-      prefix,
-      "",
-      "lazy ",
-      `import m\n${prefix.startsWith("try:\n") ? "finally: pass\n" : ""}`,
-    );
-  for (const [permitted, forbidden] of [
-    [".__future__", "__future__"],
-    ["__future__.tools", "__ｆｕｔｕｒｅ__"],
-  ])
-    repair("lazy from ", permitted, forbidden, " import name");
+  ]) {
+    const suffix = prefix.startsWith("try:\n") ? "finally: pass\n" : "";
+    const edit = editHistory(`${prefix}import m\n${suffix}`);
+    const lines = prefix.split("\n");
+    const row = lines.length - 1;
+    const column = lines[row].length;
+    const root = edit(row, column, "", "lazy ");
+    const [statement] = root.descendantsOfType("import_statement");
+    assert.equal(statement.firstChild?.type, "lazy");
+    edit(row, column, "lazy ", "");
+  }
+  const edit = editHistory(
+    "lazy from .__future__ import barry_as_FLUFL\nx != y",
+  );
+  edit(0, 10, ".", "");
+  edit(0, 10, "__future__", "__ｆｕｔｕｒｅ__");
+  edit(0, 0, "lazy ", "", true);
+  edit(1, 2, "!=", "<>");
   repair("lazy from m import ", "name", "*");
 });
 
@@ -453,13 +491,21 @@ test("Completing a quoted field before a case restores the sibling clause", () =
   assert.equal(restored.descendantsOfType("case_clause").length, 2);
 });
 
-test("Editing a reference to __debug__ into a binding requires recovery", () => {
+test("Editing a reference into a binding preserves the spelling of __debug__", () => {
   for (const name of ["__debug__", "__ｄｅｂｕｇ__", "_＿ｄebᵘg＿＿"]) {
     const source = `obj.${name}`;
-    const root = repair(source, "", " = 1");
+    const edit = editHistory(source);
+    const root = edit(0, source.length, "", " = 1");
+    assert.equal(root.firstNamedChild?.type, "assignment");
     const [attribute] = root.descendantsOfType("attribute");
     assert.equal(attribute.childForFieldName("name")?.text, name);
-    repair("def ", `${name}x`, name, "(): pass");
+    edit(0, source.length, " = 1", "");
+    const rename = editHistory(`def ${name}x(): pass`);
+    const renamed = rename(0, 4 + name.length, "x", "");
+    assert.equal(
+      renamed.firstNamedChild?.childForFieldName("name")?.text,
+      name,
+    );
   }
 });
 

@@ -117,47 +117,49 @@ match y:
 
 
 ==================
-A sequence pattern rejects a second star at the same nesting level
-:error
+A sequence pattern keeps each star at the same nesting level
 ==================
 match item:
     case prefix, [*inner], *tail, *rest: pass
----
-
-==================
-An irrefutable case must be the last case
-:error
-==================
-match item:
-    case (name):
-        pass
-    case 1:
-        pass
----
-
-==================
-Only the last alternative of an OR pattern may be irrefutable
-:error
-==================
-match item:
-    case [0 | (_) | 1]: pass
----
-
-==================
-A guarded capture may precede the case whose OR pattern ends in a capture
-==================
-match item:
-    case name if name: pass
-    case 0 | (name) as alias: pass
 ---
 
 (file
   (match_statement
     subject: (identifier)
     (case_clause
-      pattern: (capture_pattern
-        (identifier))
-      guard: (identifier)
+      pattern: (open_sequence_pattern
+        (capture_pattern
+          (identifier))
+        (sequence_pattern
+          (star_pattern
+            (capture_pattern
+              (identifier))))
+        (star_pattern
+          (capture_pattern
+            (identifier)))
+        (star_pattern
+          (capture_pattern
+            (identifier))))
+      body: (suite
+        (pass_statement)))))
+
+==================
+An irrefutable case may precede a guarded OR pattern that ends in a capture
+==================
+match item:
+    case (name):
+        pass
+    case 0 | (name) as alias if name:
+        pass
+---
+
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (group_pattern
+        (capture_pattern
+          (identifier)))
       body: (suite
         (pass_statement)))
     (case_clause
@@ -171,10 +173,33 @@ match item:
               (identifier))))
         target: (capture_pattern
           (identifier)))
+      guard: (identifier)
       body: (suite
         (pass_statement)))))
 
+==================
+An irrefutable alternative may precede others in an OR pattern
+==================
+match item:
+    case [0 | (_) | 1]: pass
+---
 
+(file
+  (match_statement
+    subject: (identifier)
+    (case_clause
+      pattern: (sequence_pattern
+        (or_pattern
+          (literal_pattern
+            (integer
+              (decimal_digits)))
+          (group_pattern
+            (wildcard_pattern))
+          (literal_pattern
+            (integer
+              (decimal_digits)))))
+      body: (suite
+        (pass_statement)))))
 
 ==================
 A match header requires a colon

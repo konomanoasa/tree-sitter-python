@@ -171,7 +171,7 @@ test("Duplicate keywords and equal literal keys retain each source entry", () =>
   }
 });
 
-test("The normalized __debug__ name cannot be bound, deleted or used as an explicit keyword", () => {
+test("Bindings, deletion targets and keyword names retain __debug__ as an identifier", () => {
   const parser = createParser();
   for (const source of [
     "__debug__ = 1",
@@ -204,8 +204,17 @@ test("The normalized __debug__ name cannot be bound, deleted or used as an expli
     "match x:\n    case [*__debug__]: pass",
     "match x:\n    case {**__debug__}: pass",
     "match x:\n    case _ as __debug__: pass",
-  ])
-    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    "from __future__ import __debug__",
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.ok(
+      root
+        .descendantsOfType("identifier")
+        .some((node) => node.text === "__debug__"),
+      source,
+    );
+  }
 });
 
 test("Reading __debug__ retains its identifier spelling in expressions, imports and patterns", () => {
@@ -235,6 +244,8 @@ test("Reading __debug__ retains its identifier spelling in expressions, imports 
   for (const name of [
     "_",
     "__",
+    "__debug__",
+    "__ｄｅｂｕｇ__",
     "__debug_",
     "__debug___",
     "__Debug__",
@@ -247,7 +258,7 @@ test("Reading __debug__ retains its identifier spelling in expressions, imports 
   }
 });
 
-test("A parenthesized __debug__ is an annotation target when no value follows", () => {
+test("Nested parentheses retain __debug__ as an annotation target without a value", () => {
   const parser = createParser();
   for (const target of ["(__debug__)", "((__debug__))"]) {
     const root = parser.parse(`${target}: T`).rootNode;
@@ -259,6 +270,70 @@ test("A parenthesized __debug__ is an annotation target when no value follows", 
       [node?.type, node?.text],
       ["parenthesized_target", target],
     );
+  }
+});
+
+test("A grouped target can start an attribute or subscript everywhere except in an annotated target", () => {
+  const parser = createParser();
+  for (const target of [
+    "(a).b",
+    "(a)[0]",
+    "((a)).b",
+    "(a[0]).b.c",
+    "(a.b)(c).d",
+    "(__debug__).b",
+  ]) {
+    for (const source of [`${target}: T`, `${target}: T = 1`])
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    for (const source of [
+      `${target} = 1`,
+      `${target} += 1`,
+      `${target}, c = d`,
+      `del ${target}, (${target})`,
+      `for ${target} in c: pass`,
+      `with c as ${target}: pass`,
+      `${target}`,
+      `(${target}): T`,
+    ])
+      assert.equal(parser.parse(source).rootNode.hasError, false, source);
+  }
+});
+
+test("Parentheses around another expression can start an annotated target", () => {
+  const parser = createParser();
+  for (const [target, type] of [
+    ["(a + b).c", "attribute"],
+    ["(a, b)[0]", "subscript"],
+    ["(a()).b", "attribute"],
+    ["(a := b)[0]", "subscript"],
+    ["a[(b)].c", "attribute"],
+  ]) {
+    const root = parser.parse(`${target}: T`).rootNode;
+    assert.equal(root.hasError, false, target);
+    const annotated = root.firstNamedChild;
+    assert.equal(annotated?.type, "annotated_assignment");
+    const node = annotated.childForFieldName("target");
+    assert.deepEqual([node?.type, node?.text], [type, target]);
+  }
+});
+
+test("Only the first two nested replacement fields of a string can have a debug marker", () => {
+  const parser = createParser();
+  for (const source of [
+    "f'{a:{b:{c=}}}'",
+    "t'{a:{b:{c=!r:d}}}'",
+    "rf'''{a:{b:{c = }}}'''",
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  for (const { source, markers } of [
+    { source: "f'{a=:{b=}}'", markers: 2 },
+    { source: "f'{a:{b=:{c}}}'", markers: 1 },
+    { source: "f'{a:{b:{c == d}}}'", markers: 0 },
+    { source: "f'{a:{b:{f\"{c=}\"}}}'", markers: 1 },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.equal(root.descendantsOfType("=").length, markers, source);
   }
 });
 
@@ -366,7 +441,6 @@ test("Future imports require named items and follow the ordinary import syntax",
     "if",
     "3d",
     "(division, nope as class)",
-    "__debug__",
   ]) {
     const source = `from __future__ import ${item}`;
     assert.equal(parser.parse(source).rootNode.hasError, true, source);

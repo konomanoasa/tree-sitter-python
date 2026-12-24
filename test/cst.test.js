@@ -197,6 +197,8 @@ test("A field lookup returns the first direct child with that field or null", ()
     "type X[A: T, *B = 1, **C = 2] = a or b and not c",
     "def f[A](a, b: T = 1, *c, d, **e): return -a + b ** c",
     "f(lambda a, b=1, *c, d=2, **e: a.__debug__)",
+    "def f(a): return lambda b=1: lambda *c: lambda **d: b",
+    "with (a): pass",
     "(__debug__): T",
     "try: pass\nexcept a, b: pass\nelse: pass",
     "match a:\n    case (1 | 2) as b if c: pass\n    case _ as d: pass",
