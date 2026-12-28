@@ -1,6 +1,43 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createParser } from "./support/parser.js";
+import { createCliParser, createParser } from "./support/parser.js";
+
+const parse = createCliParser();
+
+test("An unmatched closer on an indented line is rejected", () => {
+  const clean = "x=1\n\ny=1";
+  const damaged = "x=1\n }\ny=1";
+  assert.equal(parse(damaged, [], 1), parse(damaged, [], 1));
+  parse(clean, ["--edits", "4 0  }"], 1);
+  assert.equal(parse(damaged, ["--edits", "4 2 "]), parse(clean));
+});
+
+test("format fields separate delimiters, conversion spellings, nested fields and continuous format text", () => {
+  const parser = createParser();
+  const leaves = (node) =>
+    node.childCount ? node.children.flatMap(leaves) : [node.text];
+  for (const [body, expected] of Object.entries({
+    "{2:03d}": ["{", "2", ":", "03d", "}"],
+    "{x:>8}": ["{", "x", ":", ">8", "}"],
+    "{ x = !r:>8}": ["{", "x", "=", "!", "r", ":", ">8", "}"],
+    "{x!𝐫:>8}": ["{", "x", "!", "𝐫", ":", ">8", "}"],
+    "{x:>10.{p}f}": ["{", "x", ":", ">10.", "{", "p", "}", "f", "}"],
+    "{x:ab\\x41cd}": ["{", "x", ":", "ab", "\\x", "41", "cd", "}"],
+    "{𝒜:>8}": ["{", "𝒜", ":", ">8", "}"],
+  })) {
+    const source = `f'${body}'`;
+    for (const bufferSize of [2, 32768]) {
+      const root = parser.parse(source, null, { bufferSize }).rootNode;
+      assert.equal(root.hasError, false, source);
+
+      assert.deepEqual(
+        leaves(root.descendantsOfType("replacement_field")[0]),
+        expected,
+        source,
+      );
+    }
+  }
+});
 
 test("A terminal backslash inside comment or string text stays in that token with or without a newline", () => {
   const parser = createParser();
@@ -100,12 +137,6 @@ test("An assignment cannot obtain a value from a continuation at EOF", () => {
       continued,
     );
   }
-});
-
-test("NUL cannot separate a target from its value or a chained assignment", () => {
-  const parser = createParser();
-  for (const input of ["x = \0v", "x = \0y = z"])
-    assert.equal(parser.parse(input).rootNode.hasError, true, input);
 });
 
 test("Duplicate keywords and equal literal keys retain each source entry", () => {

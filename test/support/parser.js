@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { after, before } from "node:test";
 import python from "@konomanoasa/tree-sitter-python";
 import Parser from "tree-sitter";
+import { buildParser, createTreeSitter } from "../../scripts/tree-sitter.js";
 
 export function createParser() {
   const parser = new Parser();
@@ -33,4 +35,24 @@ export function editSource(tree, source, row, column, removed, inserted) {
   return (
     source.slice(0, offset) + inserted + source.slice(offset + removed.length)
   );
+}
+
+export function createCliParser() {
+  const runner = createTreeSitter();
+  after(() => runner.close());
+
+  let library;
+  before(() => {
+    library = buildParser(runner);
+  });
+
+  return function parse(input, edits = [], expectedStatus = 0) {
+    const result = runner.run(
+      ["parse", "--lib-path", library, "--lang-name", "python", ...edits],
+      { input },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.status, expectedStatus, result.stderr);
+    return result.stdout.split("\nstdin\t", 1)[0];
+  };
 }

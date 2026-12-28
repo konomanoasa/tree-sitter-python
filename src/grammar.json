@@ -39,8 +39,17 @@
                 "type": "CHOICE",
                 "members": [
                   {
-                    "type": "SYMBOL",
-                    "name": "_statement"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "_statement"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "_block_newline"
+                      }
+                    ]
                   },
                   {
                     "type": "BLANK"
@@ -540,8 +549,17 @@
                         "type": "CHOICE",
                         "members": [
                           {
-                            "type": "SYMBOL",
-                            "name": "_statement"
+                            "type": "CHOICE",
+                            "members": [
+                              {
+                                "type": "SYMBOL",
+                                "name": "_statement"
+                              },
+                              {
+                                "type": "SYMBOL",
+                                "name": "_block_newline"
+                              }
+                            ]
                           },
                           {
                             "type": "BLANK"
@@ -828,6 +846,18 @@
             {
               "type": "SYMBOL",
               "name": "_block_start"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_block_newline"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
             },
             {
               "type": "SYMBOL",
@@ -7338,7 +7368,12 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "STRING",
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_arrow"
+                  },
+                  "named": false,
                   "value": "->"
                 },
                 {
@@ -7622,8 +7657,17 @@
                         "type": "CHOICE",
                         "members": [
                           {
-                            "type": "SYMBOL",
-                            "name": "case_clause"
+                            "type": "CHOICE",
+                            "members": [
+                              {
+                                "type": "SYMBOL",
+                                "name": "case_clause"
+                              },
+                              {
+                                "type": "SYMBOL",
+                                "name": "_block_newline"
+                              }
+                            ]
                           },
                           {
                             "type": "BLANK"
@@ -7724,6 +7768,18 @@
             {
               "type": "SYMBOL",
               "name": "_match_start"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_block_newline"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
             },
             {
               "type": "SYMBOL",
@@ -11352,8 +11408,25 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "comment_marker"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_comment_start"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_comment_start"
+          },
+          "named": true,
+          "value": "comment_marker"
         },
         {
           "type": "CHOICE",
@@ -11375,6 +11448,10 @@
     }
   },
   "extras": [
+    {
+      "type": "PATTERN",
+      "value": "[ \\t\\f\\r\\n]"
+    },
     {
       "type": "SYMBOL",
       "name": "_space"
@@ -11850,6 +11927,10 @@
     },
     {
       "type": "SYMBOL",
+      "name": "_arrow"
+    },
+    {
+      "type": "SYMBOL",
       "name": "_not_equal_end"
     },
     {
@@ -11878,7 +11959,7 @@
     },
     {
       "type": "SYMBOL",
-      "name": "comment_marker"
+      "name": "_comment_start"
     },
     {
       "type": "SYMBOL",

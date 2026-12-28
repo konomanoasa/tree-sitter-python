@@ -103,15 +103,19 @@ const elsePart = ($) => optional(seq($._clause_start, $.else_clause));
 function blockStart($, name, ...header) {
   return choice(
     seq(...header, $._block_newline, $._indent, $._first_line_start),
-    seq($[name], $._line_start),
+    seq($[name], optional($._block_newline), $._line_start),
   );
+}
+
+function line($, item) {
+  return optional(choice(item, $._block_newline));
 }
 
 function block($, start, item, first) {
   return seq(
     choice(
       seq(start, item),
-      seq(first, repeat(seq(optional(item), $._next_line)), optional(item)),
+      seq(first, repeat(seq(line($, item), $._next_line)), optional(item)),
     ),
     $._dedent,
   );
@@ -262,7 +266,7 @@ function signatureRules(typed) {
 
 export default grammar({
   name: "python",
-  extras: ($) => [$._space, $.comment, $.line_continuation],
+  extras: ($) => [/[ \t\f\r\n]/, $._space, $.comment, $.line_continuation],
   externals: ($) => [
     $.identifier,
     $._underscore,
@@ -323,6 +327,7 @@ export default grammar({
     $.conversion_name,
     $._format_colon,
     $._expression_colon,
+    $._arrow,
     $._not_equal_end,
     $._barry_not_equal_end,
     $._lazy_import,
@@ -330,7 +335,7 @@ export default grammar({
     $._future_module_start,
     $._future_feature_start,
     $.format_text,
-    $.comment_marker,
+    $._comment_start,
     $.comment_content,
     $._comment_end,
     $._recovery,
@@ -373,7 +378,7 @@ export default grammar({
     file: ($) =>
       seq(
         optional(seq($._line_start, $._future_preamble)),
-        repeat(seq($._next_line, optional($._statement))),
+        repeat(seq($._next_line, line($, $._statement))),
       ),
     _future_preamble: ($) => {
       const between = choice(
@@ -459,7 +464,6 @@ export default grammar({
     _else_header: ($) => header($, "else"),
     suite: ($) => choice($._simple_line, $._block),
     _block_start: ($) => blockStart($, "_block_start"),
-    // Prevent recovery from taking the next statement as a one-line try body.
     _try_suite: ($) =>
       choice(seq($._inline_suite_start, $._simple_line), $._block),
     parenthesized_expression: ($) =>
@@ -634,7 +638,6 @@ export default grammar({
       ),
 
     boolean: ($) => choice(keyword($, "True"), keyword($, "False")),
-    // Preserve the anonymous "..." leaf.
     ellipsis: (_) => alias("...", "..."),
     integer: ($) =>
       choice(
@@ -984,7 +987,9 @@ export default grammar({
     _function_header: ($) =>
       seq(
         $._function_prototype,
-        optional(seq("->", field("return_type", $._expression))),
+        optional(
+          seq(alias($._arrow, "->"), field("return_type", $._expression)),
+        ),
         ":",
       ),
     _function_prototype: ($) =>
@@ -1179,6 +1184,12 @@ export default grammar({
     ...signatureRules(true),
     ...signatureRules(false),
     comment: ($) =>
-      seq($.comment_marker, optional($.comment_content), $._comment_end),
+      seq(
+        // Recovery begins a comment with an empty token.
+        optional($._comment_start),
+        alias($._comment_start, $.comment_marker),
+        optional($.comment_content),
+        $._comment_end,
+      ),
   },
 });

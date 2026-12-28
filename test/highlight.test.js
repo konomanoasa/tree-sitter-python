@@ -307,6 +307,13 @@ test("Tokens without their owner keep only the capture that every owner shares",
         ["0b", "number"],
       ],
     },
+    {
+      source: "del ...",
+      expected: [
+        ["del", "keyword"],
+        ["...", "constant.builtin"],
+      ],
+    },
     { source: "x = {**", expected: [["x", "variable"]] },
     { source: "x.", expected: [["x", "variable"]] },
     {
@@ -425,37 +432,32 @@ test("Unicode escape leaves keep their escape capture next to replacement field 
 test("the CLI validates capture names and renders match as an assignment target", () => {
   using runner = createTreeSitter();
   const captures = join(runner.directory, "captures.txt");
-  const config = join(runner.directory, "highlight.json");
   const { valid_captures } = JSON.parse(
     readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
   );
   const names = Object.keys(valid_captures.highlights);
   writeFileSync(captures, `${names.join("\n")}\n`);
   const firstThemeColor = 17;
-  writeFileSync(
-    config,
-    JSON.stringify({
-      "parser-directories": [runner.directory],
-      theme: Object.fromEntries(
-        names.map((name, index) => [name, index + firstThemeColor]),
-      ),
-    }),
+  const config = JSON.parse(readFileSync(runner.configPath, "utf8"));
+  config.theme = Object.fromEntries(
+    names.map((name, index) => [name, index + firstThemeColor]),
   );
+  writeFileSync(runner.configPath, JSON.stringify(config));
   const result = runner.run(
     [
       "highlight",
       "--check",
-      "--grammar-path",
-      ".",
       "--captures-path",
       captures,
       "--config-path",
-      config,
+      runner.configPath,
       "--html",
       "--layout",
       "fragment",
       "--style",
       "classes",
+      "--scope",
+      "source.python",
     ],
     {
       input: "match = 1\n",

@@ -29,7 +29,10 @@
   "False"
 ] @boolean
 
-(none) @constant.builtin
+[
+  (none)
+  "..."
+] @constant.builtin
 
 [
   (binary_digits)
@@ -337,9 +340,6 @@
       "="
     ] @punctuation.special)
 ]
-
-(ellipsis
-  "..." @constant.builtin)
 
 [
   (from_import_statement

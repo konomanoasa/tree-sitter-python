@@ -40,16 +40,18 @@ export const grammars = configuration.grammars.map((grammar) => {
     "external-files": externalFiles,
   } = grammar;
   if (
-    ![name, path, scope].every(
+    ![name, path, scope, highlights].every(
       (value) => typeof value === "string" && value.length > 0,
     )
   )
-    throw new Error("Each grammar requires a name, path and scope.");
+    throw new Error(
+      "Each grammar requires a name, path, scope and highlights file.",
+    );
   return {
     name,
     path,
     scope,
-    highlights: [].concat(highlights ?? []),
+    highlights,
     externalFiles: externalFiles ?? [],
   };
 });
@@ -126,6 +128,13 @@ export function createTreeSitter() {
     [Symbol.dispose]: close,
     run(args, options = {}) {
       if (closed) throw new Error("Tree-sitter runner is closed.");
+      if (
+        (args[0] === "test" || args[0] === "t") &&
+        args.some((arg) => arg === "--update" || /^-[dD0rh]*u/.test(arg))
+      )
+        throw new Error(
+          "Corpus updates are disabled. Edit test/corpus manually.",
+        );
       return spawnSync(treeSitterExecutable(), args, {
         cwd: root,
         encoding: "utf8",
@@ -275,11 +284,7 @@ function copyFiles(paths, destinationRoot) {
 }
 
 function testCorpus(runner, args) {
-  const update = args.some(
-    (arg) => arg === "--update" || /^-[dD0rh]*u/.test(arg),
-  );
   if (
-    !update &&
     args.some(
       (arg) =>
         ["--debug-graph", "--open-log"].includes(arg) || /^-[d0rh]*D/.test(arg),
@@ -287,23 +292,21 @@ function testCorpus(runner, args) {
   ) {
     throw new Error("Use tree-sitter test directly to keep debug output.");
   }
-  const cwd = update ? root : join(runner.directory, "corpus");
-  if (!update) {
-    copyFiles(
-      [
-        "package.json",
-        ...grammars.flatMap(({ path, externalFiles, highlights }) => [
-          join(path, "grammar.js"),
-          join(path, "src"),
-          ...externalFiles,
-          ...highlights,
-        ]),
-        "test/corpus",
-        "tree-sitter.json",
-      ],
-      cwd,
-    );
-  }
+  const cwd = join(runner.directory, "corpus");
+  copyFiles(
+    [
+      "package.json",
+      ...grammars.flatMap(({ path, externalFiles, highlights }) => [
+        join(path, "grammar.js"),
+        join(path, "src"),
+        ...externalFiles,
+        highlights,
+      ]),
+      "test/corpus",
+      "tree-sitter.json",
+    ],
+    cwd,
+  );
   return resultStatus(runner.run(["test", ...args], { cwd, stdio: "inherit" }));
 }
 
@@ -364,8 +367,6 @@ function main(args) {
   );
 }
 
-if (import.meta.main === undefined)
-  throw new Error("Node.js 24.21.0 or later is required.");
 if (import.meta.main) {
   try {
     process.exitCode = main(process.argv.slice(2));

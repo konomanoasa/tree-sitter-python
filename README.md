@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 Python 3.15.3.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh

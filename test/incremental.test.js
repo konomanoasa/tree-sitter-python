@@ -258,6 +258,7 @@ test("Repairing statement headers restores the condition, target, annotation and
       "",
       "\n            case b: pass",
     ],
+    ["if a:\n    b = 1\nelif ", "c:\n    d = 1\n", "  # d"],
     ["if a:\n         pass\n", "         ", "\t", "pass"],
     ["if a:\r\n\tif ", "y", ")y", ":\r\n\t\tv=(k)\r\nelif z: pass"],
   ])
@@ -284,6 +285,16 @@ test("A suffix after a parenthesized with item list changes its owner", () => {
       names,
     );
   }
+});
+
+test("The next line tells whether closed brackets hold a target or a value", () => {
+  for (const [source, row, column, removed] of [
+    ["del ([a]\nif, b)", 1, 0, "if"],
+    ["del ([a] # b\nif, c)", 1, 0, "if"],
+    ["[x for (a, b) # c\n[0] in d]", 1, 0, "[0]"],
+    ["((a, b) # c\n\n.d) = e", 2, 0, ".d"],
+  ])
+    editHistory(source)(row, column, removed, "");
 });
 
 test("Editing around three unchanged dots switches between a relative import and an ellipsis", () => {
@@ -439,6 +450,29 @@ test("Editing a continued comment or its leading indentation reassigns the state
   );
   edit(3, 0, "", "    ");
   edit(4, 0, "", "# ");
+});
+
+test("Editing the code after comments regroups the code before them", () => {
+  for (const [source, row, column, removed, inserted] of [
+    ["if a: b\n# c\n", 2, 0, "", "else: d\n"],
+    ["if a: b\n# c else: d\n", 1, 3, " ", "\n"],
+    ["from __future__ import a\n# c\n", 2, 0, "", "from __future__ import b"],
+    ["(a or b # c\n)", 1, 0, "", "and d"],
+    ["(a or b # c\n\n    )", 2, 4, "", "and d"],
+    ["(a or b # c and d\n)", 0, 11, " ", "\n"],
+    ["(a # b\n# c\n.d) = e", 2, 0, ".d", ""],
+    ["del [a\n# b\n\n# c\n[0]]", 4, 0, "[0]", ""],
+  ])
+    editHistory(source)(row, column, removed, inserted);
+});
+
+test("Completing the first token of a line puts the line back into the open brackets", () => {
+  for (const [source, row, column, inserted] of [
+    ["match x:\n    case y: g([a\ni b])", 2, 1, "n"],
+    ["class C:\n    def f(): g(h(a\n\no", 3, 1, "r b))"],
+    ["match x:\n    case y: a | f'{b\n!}'", 2, 1, "r"],
+  ])
+    editHistory(source)(row, column, "", inserted);
 });
 
 test("raw prefix edits merge escape spelling with the surrounding string", () => {

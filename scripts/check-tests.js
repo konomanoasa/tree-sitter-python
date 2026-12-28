@@ -24,10 +24,10 @@ const files = new Set(
 const hasScanner = grammars.some(({ path }) =>
   existsSync(resolve(root, path, "src/scanner.c")),
 );
-const performance = files.has("performance.test.js");
 const required = [
   "build.test.js",
   "highlight.test.js",
+  "performance.test.js",
   "node/bindings.test.js",
   "node/build.test.js",
   "python/bindings.test.py",
@@ -40,15 +40,14 @@ if (bindings.go) required.push("go/bindings_test.go", "go/build.test.js");
 if (bindings.swift)
   required.push("swift/bindings.test.swift", "swift/build.test.js");
 if (hasScanner) required.push("scanner.test.c");
-if (/(?:^|\/)tree-sitter-(?:bash|dash|sh)$/.test(name)) {
-  required.push("here-document.test.js", "word.test.js");
-}
+if (/(?:^|\/)tree-sitter-(?:bash|dash|sh|zsh)$/.test(name))
+  required.push("here-document.test.js");
 for (const file of required) assert.ok(files.has(file), `missing test/${file}`);
 for (const { name, highlights } of grammars)
   assert.ok(highlights?.length, `missing highlights for ${name}`);
 assert.equal(
   scripts["test:performance"],
-  performance ? "node --test test/performance.test.js" : undefined,
+  "node --test test/performance.test.js",
 );
 assert.equal(
   scripts["test:fuzz"],
@@ -73,13 +72,14 @@ for (const file of files) {
   if (!required.includes(file)) {
     assert.match(
       file,
-      /^(?:(?:cst|incremental|parser|performance|recovery)\.test|support\/(?:build|cst|parser|workloads))\.js$/,
+      /^(?:(?:cst|grammar|incremental|input|limits|recovery)\.test|support\/(?:build|cst|parser|workloads))\.js$/,
     );
   }
   if (!file.endsWith(".js")) continue;
   const source = readFileSync(resolve(directory, file), "utf8");
   if (file.endsWith(".test.js")) {
-    assert.match(source, /^import assert from "node:assert\/strict";/m, file);
+    if (source.includes("node:assert") || /\bassert[.(]/.test(source))
+      assert.match(source, /^import assert from "node:assert\/strict";/m, file);
     assert.match(
       source,
       /^import \{[^}]*\btest\b[^}]*\} from "node:test";/m,

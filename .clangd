@@ -24,14 +24,6 @@ CompileFlags:
 ---
 If:
   PathMatch:
-    - bindings/go/.*scanner\.c
-CompileFlags:
-  Add:
-    - -ferror-limit=0
-
----
-If:
-  PathMatch:
     - bindings/node/.*\.cc
 CompileFlags:
   Add:
