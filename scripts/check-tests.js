@@ -34,6 +34,9 @@ const required = [
   "python/build.test.js",
   "rust/bindings.test.rs",
   "rust/build.test.js",
+  "support/build.js",
+  "support/cst.js",
+  "support/parser.js",
 ];
 if (bindings.c) required.push("c/bindings.test.c", "c/build.test.js");
 if (bindings.go) required.push("go/bindings_test.go", "go/build.test.js");
@@ -41,7 +44,7 @@ if (bindings.swift)
   required.push("swift/bindings.test.swift", "swift/build.test.js");
 if (hasScanner) required.push("scanner.test.c");
 if (/(?:^|\/)tree-sitter-(?:bash|dash|sh|zsh)$/.test(name))
-  required.push("here-document.test.js");
+  required.push("here-document.test.js", "support/workloads.js");
 for (const file of required) assert.ok(files.has(file), `missing test/${file}`);
 for (const { name, highlights } of grammars)
   assert.ok(highlights?.length, `missing highlights for ${name}`);
@@ -72,7 +75,7 @@ for (const file of files) {
   if (!required.includes(file)) {
     assert.match(
       file,
-      /^(?:(?:cst|grammar|incremental|input|limits|recovery)\.test|support\/(?:build|cst|parser|workloads))\.js$/,
+      /^(?:cst|grammar|incremental|input|limits|recovery)\.test\.js$/,
     );
   }
   if (!file.endsWith(".js")) continue;

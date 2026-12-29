@@ -1,13 +1,36 @@
 import assert from "node:assert/strict";
 import { after, before } from "node:test";
-import python from "@konomanoasa/tree-sitter-python";
 import Parser from "tree-sitter";
+import language from "../../bindings/node/index.js";
 import { buildParser, createTreeSitter } from "../../scripts/tree-sitter.js";
 
 export function createParser() {
   const parser = new Parser();
-  parser.setLanguage(python);
+  parser.setLanguage(language);
   return parser;
+}
+
+function point(source, index) {
+  const lines = source.slice(0, index).split("\n");
+  return { row: lines.length - 1, column: lines.at(-1).length };
+}
+
+function editTree(tree, source, startIndex, deleteCount, insert) {
+  const oldEndIndex = startIndex + deleteCount;
+  assert.ok(
+    startIndex >= 0 && deleteCount >= 0 && oldEndIndex <= source.length,
+  );
+  const newEndIndex = startIndex + insert.length;
+  const next = source.slice(0, startIndex) + insert + source.slice(oldEndIndex);
+  tree.edit({
+    startIndex,
+    oldEndIndex,
+    newEndIndex,
+    startPosition: point(source, startIndex),
+    oldEndPosition: point(source, oldEndIndex),
+    newEndPosition: point(next, newEndIndex),
+  });
+  return next;
 }
 
 export function editSource(tree, source, row, column, removed, inserted) {
@@ -16,25 +39,7 @@ export function editSource(tree, source, row, column, removed, inserted) {
     lines.slice(0, row).reduce((length, line) => length + line.length + 1, 0) +
     column;
   assert.equal(source.slice(offset, offset + removed.length), removed);
-  const endPosition = (text) => {
-    const endLines = text.split("\n");
-    return {
-      row: row + endLines.length - 1,
-      column:
-        endLines.length === 1 ? column + text.length : endLines.at(-1).length,
-    };
-  };
-  tree.edit({
-    startIndex: offset,
-    oldEndIndex: offset + removed.length,
-    newEndIndex: offset + inserted.length,
-    startPosition: { row, column },
-    oldEndPosition: endPosition(removed),
-    newEndPosition: endPosition(inserted),
-  });
-  return (
-    source.slice(0, offset) + inserted + source.slice(offset + removed.length)
-  );
+  return editTree(tree, source, offset, removed.length, inserted);
 }
 
 export function createCliParser() {

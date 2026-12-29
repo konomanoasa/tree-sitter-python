@@ -7,7 +7,8 @@ import {
   llvmCommands,
   run,
 } from "./configure-clangd.js";
-import { packageName, root, tokenName } from "./tree-sitter.js";
+import { tokenName } from "./generate.js";
+import { packageName, root } from "./tree-sitter.js";
 
 const standards = ["c99", "c17"];
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];

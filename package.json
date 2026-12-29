@@ -36,6 +36,7 @@
     "pyproject.toml",
     "queries/*.scm",
     "scripts/generate-unicode.js",
+    "scripts/generate.js",
     "scripts/tree-sitter.js",
     "setup.py",
     "src/*.c",
