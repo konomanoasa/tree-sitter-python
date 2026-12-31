@@ -1217,7 +1217,6 @@ test("The CLI limits the effect of damage in fresh and incremental parses", asyn
         source.slice(0, start) + insert + source.slice(start + remove.length);
       const fresh = runner.run(args, { input: damaged });
       assertRetained(fresh, damaged, kept, nodes);
-      // argv cannot contain NUL.
       if (insert === "\0") return;
       const edit = `${start} ${remove.length} ${insert}`;
       const edited = runner.run([...args, "--edits", edit], { input: source });

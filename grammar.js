@@ -1185,7 +1185,6 @@ export default grammar({
     ...signatureRules(false),
     comment: ($) =>
       seq(
-        // Recovery begins a comment with an empty token.
         optional($._comment_start),
         alias($._comment_start, $.comment_marker),
         optional($.comment_content),

@@ -335,7 +335,8 @@ static bool starts_clause(TSLexer *lexer) {
 }
 
 static bool starts_code(int32_t c) {
-  return !word_end(c) || (c && strchr("\"#'()*+-.@[\\]{}~", c));
+  static const char punctuation[] = "\"#'()*+-.@[\\]{}~";
+  return !word_end(c) || (c && memchr(punctuation, c, sizeof(punctuation) - 1));
 }
 
 static bool
@@ -1011,7 +1012,6 @@ static bool start_comment(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     (!scanner->decorator && (valid[TOK_NEWLINE] || valid[TOK_LINE_START]));
   if (!complete && lexer->eof(lexer)) return false;
   scanner->comment = IN_COMMENT;
-  // Invalidate the comment marker when the next keyword changes.
   skip_empty_lines(lexer);
   take_keyword(lexer);
   return emit(lexer, TOK_COMMENT_START);
@@ -1263,7 +1263,6 @@ static bool scan_token(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   uint8_t prefix = scanner->prefix;
   scanner->prefix = 0;
   lexer->mark_end(lexer);
-  // A separate token lets edits regroup code before comments.
   if (scanner->comment == AFTER_COMMENT) {
     scanner->comment = NO_COMMENT;
     return emit(lexer, TOK_SPACE);
@@ -1339,7 +1338,6 @@ static bool scan_token(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     bool closes = valid[TOK_CLOSE_PAREN] ||
       valid[TOK_CLOSE_BRACKET] ||
       valid[TOK_CLOSE_BRACE];
-    // Recovery can count a skipped closer twice. Trust the grammar.
     if (!scanner->groups && closes) scanner->groups = 1;
     if (!scanner->groups) return scan_broken_line_end(scanner, lexer);
     bool deep = starts_deeper(scanner, lexer, skip_line_ends(lexer));
