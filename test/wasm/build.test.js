@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,6 +22,8 @@ test("Wasm parsers build from the npm archive", async (t) => {
     readFileSync(join(source, "tree-sitter.json"), "utf8"),
   );
   assert.ok(grammars.length > 0);
+  const directory = process.env.TREE_SITTER_WASM_OUTPUT_DIR;
+  if (directory) mkdirSync(directory);
   using runner = createTreeSitter(source);
   for (const { name, path, scope } of grammars) {
     await t.test(`${name} exports its language and parses empty input`, () => {
@@ -28,7 +35,8 @@ test("Wasm parsers build from the npm archive", async (t) => {
       assert.ifError(build.error);
       assert.equal(build.status, 0, build.stdout + build.stderr);
 
-      const module = new WebAssembly.Module(readFileSync(output));
+      const bytes = readFileSync(output);
+      const module = new WebAssembly.Module(bytes);
       assert.ok(
         WebAssembly.Module.exports(module).some(
           (entry) =>
@@ -54,6 +62,10 @@ test("Wasm parsers build from the npm archive", async (t) => {
         /^\(\S+ \[0, 0\] - \[0, 0\]/,
         parse.stderr,
       );
+      if (directory) {
+        const file = `tree-sitter-${name.replaceAll("_", "-")}.wasm`;
+        writeFileSync(join(directory, file), bytes, { flag: "wx" });
+      }
     });
   }
 });

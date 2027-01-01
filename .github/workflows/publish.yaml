@@ -116,3 +116,47 @@ jobs:
           [[ $GITHUB_REF_NAME == "v$package_version" ]]
       - run: uv build --sdist --no-sources
       - run: uv publish --trusted-publishing always
+
+  wasm:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Verify tag matches grammar version
+        run: |
+          grammar_version=$(jq -er '.metadata.version' tree-sitter.json)
+          readonly grammar_version
+          [[ $GITHUB_REF_NAME == "v$grammar_version" ]]
+      - run: npm ci
+      - name: Build and test the Wasm parsers
+        env:
+          TREE_SITTER_WASM_OUTPUT_DIR: ${{ runner.temp }}/wasm
+        run: npm exec --call "node --test test/wasm/build.test.js"
+      - name: Publish the Wasm parsers on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          readonly tag_sha
+          [[ $tag_sha == "$GITHUB_SHA" ]]
+          readonly parsers=("$RUNNER_TEMP"/wasm/tree-sitter-*.wasm)
+          [[ -s ${parsers[0]} && ${#parsers[@]} == "$(jq '.grammars | length' tree-sitter.json)" ]]
+          licenses=(LICENSE)
+          if [[ -f LICENSE-UNICODE ]]; then
+            licenses+=(LICENSE-UNICODE)
+          fi
+          notes="WebAssembly parser for Tree-sitter."
+          if (( ${#parsers[@]} > 1 )); then
+            notes="WebAssembly parsers for Tree-sitter."
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "$notes" "${parsers[@]}" "${licenses[@]}"
