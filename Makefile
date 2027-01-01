@@ -1,5 +1,5 @@
 NAME := tree-sitter-python
-VERSION := 0.10.2
+VERSION := 0.10.3
 DESCRIPTION := Tree-sitter grammar for Python.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-python
 

@@ -17,7 +17,7 @@
     }
   ],
   "metadata": {
-    "version": "0.10.2",
+    "version": "0.10.3",
     "description": "Tree-sitter grammar for Python.",
     "license": "MIT",
     "links": {
