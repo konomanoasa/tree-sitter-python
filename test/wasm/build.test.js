@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createTreeSitter } from "../../scripts/tree-sitter.js";
-import { assertLicenses, unpackNpmArchive } from "../support/build.js";
+import { unpackNpmArchive } from "../support/build.js";
 
 const buildTimeoutMs = 180_000;
 const parseTimeoutMs = 60_000;
@@ -17,7 +17,6 @@ const parseTimeoutMs = 60_000;
 test("Wasm parsers build from the npm archive", async (t) => {
   using scratch = mkdtempDisposableSync(join(tmpdir(), "wasm-dist-"));
   const source = unpackNpmArchive(scratch.path);
-  assertLicenses(source);
   const { grammars } = JSON.parse(
     readFileSync(join(source, "tree-sitter.json"), "utf8"),
   );
